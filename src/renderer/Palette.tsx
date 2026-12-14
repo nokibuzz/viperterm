@@ -9,7 +9,7 @@ export interface PaletteItem {
 }
 
 /** One list with a filter. Used for commands (Cmd+Shift+P) and shell history (Cmd+R). */
-export function Palette({ items, placeholder, onClose, empty }: { items: PaletteItem[]; placeholder: string; onClose: () => void; empty?: string }) {
+export function Palette({ items, placeholder, onClose, empty, extra }: { items: PaletteItem[]; placeholder: string; onClose: () => void; empty?: string; extra?: (query: string) => PaletteItem[] }) {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -18,8 +18,8 @@ export function Palette({ items, placeholder, onClose, empty }: { items: Palette
   const shown = useMemo(() => {
     const scored = items.map((it) => ({ it, s: fuzzyScore(query, `${it.label} ${it.hint ?? ''}`) })).filter((x) => x.s !== undefined) as { it: PaletteItem; s: number }[];
     if (query) scored.sort((a, b) => a.s - b.s);
-    return scored.slice(0, 200).map((x) => x.it);
-  }, [items, query]);
+    return [...(extra?.(query) ?? []), ...scored.slice(0, 200).map((x) => x.it)];
+  }, [items, query, extra]);
   useEffect(() => setIndex(0), [query]);
   useEffect(() => {
     list.current?.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });

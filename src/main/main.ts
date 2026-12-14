@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { dedupeNewestFirst, parseHistory } from '../shared/osc.js';
+import { AGENT_LAUNCHERS, isSkillPack, skillPackName } from '../shared/tabs.js';
 import type { Bounds, GitInfo, InboxEvent, InboxStatus, PtyCreate, SavedSession, Settings } from '../shared/types.js';
 import { SideBrowser } from './browser.js';
 import { loginEnv, userShell } from './env.js';
@@ -29,7 +30,10 @@ let settings: Settings;
 const shellPath = () => userShell(settings.shell);
 const env = () => loginEnv(shellPath());
 
-const ptys = new PtyManager({ shell: shellPath, integrationDir: integrationDir(), integration: () => settings.shellIntegration, env, version: app.getVersion() });
+// $BROWSER inside ViperTerm opens pages in the browser panel, unless you set your own BROWSER.
+const extraEnv = (): Record<string, string> =>
+  settings.browserEnv && settings.links === 'browser' && !env().BROWSER ? { BROWSER: join(integrationDir(), 'viperterm-open') } : {};
+const ptys = new PtyManager({ shell: shellPath, integrationDir: integrationDir(), integration: () => settings.shellIntegration, env, extraEnv, version: app.getVersion() });
 const browsers = new Map<number, SideBrowser>();
 const windows = new Set<BrowserWindow>();
 let restoreNext = true;
@@ -144,6 +148,15 @@ function registerIpc(): void {
     return r;
   });
   handle('git:info', (_e, cwd: string) => gitInfo(cwd));
+  handle('agents:installed', () => {
+    const dirs = (env().PATH ?? '').split(':').filter(Boolean);
+    return AGENT_LAUNCHERS.map((a) => a.bin).filter((bin) => dirs.some((d) => existsSync(join(d, bin))));
+  });
+  handle('skills:missing', (_e, packs: string[]) => {
+    // A smoke run looks in its own folder, so the offer shows there.
+    const home = SMOKE ? join(SMOKE, 'home') : env().HOME || homedir();
+    return packs.filter(isSkillPack).filter((p) => !['.claude', '.agents'].some((d) => existsSync(join(home, d, 'skills', skillPackName(p), 'SKILL.md'))));
+  });
   handle('about', () => ({ version: app.getVersion(), arch: process.arch, rosetta: app.runningUnderARM64Translation, electron: process.versions.electron }));
   on('pty:write', (_e, id: string, data: string) => ptys.write(id, data));
   on('pty:resize', (_e, id: string, cols: number, rows: number) => ptys.resize(id, cols, rows));

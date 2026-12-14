@@ -26,6 +26,7 @@ export function buildMenu(opts: { newWindow: () => void; openSettings: () => voi
       label: 'Shell',
       submenu: [
         item('New Tab', 'CmdOrCtrl+T', 'new-tab'),
+        item('New Agent Tab…', 'CmdOrCtrl+Shift+N', 'new-agent'),
         { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: opts.newWindow },
         { type: 'separator' },
         item('Split Right', 'CmdOrCtrl+D', 'split-right'),

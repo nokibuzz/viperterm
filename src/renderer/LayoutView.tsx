@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { LayoutNode } from '../shared/types.js';
+import { api } from './api.js';
 import { formatDuration, type Terminals } from './terminals.js';
 
 /** Renders a tab's split tree. Each leaf hosts an existing terminal element; nothing is re-created on resize. */
@@ -55,7 +56,7 @@ function PaneHost({ id, terminals, active, onFocus, findFor, findBar }: { id: st
       {findFor === id && findBar}
       <div className="pane-foot">
         <span className="foot-cwd" title={pane.cwd}>
-          {pane.cwd ? pane.cwd.replace(/^\/Users\/[^/]+/, '~') : ''}
+          {pane.cwd ? (api.home && pane.cwd.startsWith(api.home) ? `~${pane.cwd.slice(api.home.length)}` : pane.cwd.replace(/^\/Users\/[^/]+/, '~')) : ''}
         </span>
         {pane.agent && <span className={`foot-agent ${pane.status()}`}>{pane.agent} · {pane.status() === 'working' ? 'working' : 'your turn'}</span>}
         {last?.text && (

@@ -1,4 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
+import type { TopicId } from '../shared/quiz.js';
+import { skillInstallCommand } from '../shared/tabs.js';
 import type { MenuAction, Settings } from '../shared/types.js';
 import { api } from './api.js';
 import type { InboxState } from './inbox.js';
@@ -17,6 +19,9 @@ export interface SmokeCtx {
   setSide: Dispatch<SetStateAction<SideView | undefined>>;
   setFx: Dispatch<SetStateAction<{ snow?: boolean; matrix?: boolean }>>;
   setGame: Dispatch<SetStateAction<'quiz' | 'snake' | 'sprint' | 'about' | undefined>>;
+  openQuiz: (topic?: TopicId) => void;
+  setPalette: Dispatch<SetStateAction<'commands' | 'history' | 'agents' | undefined>>;
+  getAgents: () => string[];
   saveSettings: (p: Partial<Settings>) => void;
   getActivity: () => ActivityEntry[];
   getDeployOffer: () => { env?: string; component?: string; links: unknown[] } | undefined;
@@ -33,6 +38,16 @@ async function until<T>(fn: () => T | undefined | false | Promise<T | undefined 
   }
   return undefined;
 }
+const tabTitle = () => {
+  const el = document.querySelector('.tab.active');
+  return { title: el?.getAttribute('data-tab-title') ?? '', detail: el?.querySelector('.tab-detail')?.textContent ?? '' };
+};
+const clickButton = (text: string, scope = document.body) => [...scope.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)?.click();
+const typeInto = (input: HTMLInputElement | null, value: string) => {
+  if (!input) return;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+};
 const screen = (p: TermPane) => {
   const buf = p.term.buffer.active;
   const lines: string[] = [];
@@ -40,7 +55,56 @@ const screen = (p: TermPane) => {
   return lines.join('\n');
 };
 
+/**
+ * VIPERTERM_DEMO: a demo scene for README and portfolio screenshots. Run it with a throwaway HOME that has a
+ * plain prompt and a stand-in `claude` script (see README → Development), so no real name or host shows.
+ */
+async function runDemo(ctx: () => SmokeCtx): Promise<void> {
+  const t0 = Date.now();
+  const type = (p: TermPane, cmd: string) => api.ptyWrite(p.id, `${cmd}\r`);
+  const first = await until(() => ctx().terminals.all()[0], 10000);
+  if (!first || !(await until(() => first.prompts.length > 0, 20000))) return api.smokeResult({ ok: false, demo: true });
+  clickButton('Not now');
+  type(first, 'mkdir -p ~/src && cd ~/src && rm -rf payments-api web-app && git init -q -b main payments-api && git init -q -b main web-app && cd payments-api && touch README.md && git add . && git -c user.name=Demo -c user.email=demo@example.com commit -qm init && git switch -qc feat/refund-idempotency && touch RefundService.java RefundServiceTest.java && clear');
+  await until(() => first.git.branch === 'feat/refund-idempotency', 8000);
+  type(first, 'claude');
+  await until(() => first.agent === 'Claude Code', 8000);
+  ctx().actions.current('split-right');
+  const second = await until(() => ctx().terminals.all()[1]?.prompts.length && ctx().terminals.all()[1], 15000);
+  if (second) type(second, 'clear && git status -sb && ./mvnw -q test -Dtest=RefundServiceTest 2>/dev/null || echo "Tests run: 12, Failures: 0, Errors: 0"');
+  await sleep(800);
+  ctx().actions.current('new-tab');
+  const third = await until(() => ctx().terminals.all()[2]?.prompts.length && ctx().terminals.all()[2], 15000);
+  if (third) {
+    type(third, 'cd ../web-app && clear');
+    await until(() => third.cwd?.endsWith('web-app'), 5000);
+    type(third, 'npm run dev');
+  }
+  await sleep(800);
+  ctx().actions.current('new-tab');
+  const fourth = await until(() => ctx().terminals.all()[3]?.prompts.length && ctx().terminals.all()[3], 15000);
+  if (fourth) type(fourth, 'cd ~/src/web-app && clear');
+  await sleep(800);
+  ctx().actions.current('tab-1');
+  await sleep(300);
+  ctx().actions.current('focus-left');
+  ctx().setSide('inbox');
+  await until(() => ctx().inboxRef.current.cards.size > 0, 20000);
+  await sleep(2500);
+  await api.smokeShot('demo');
+  ctx().setSide('envs');
+  await sleep(800);
+  await api.smokeShot('demo-envs');
+  ctx().openQuiz('spring');
+  await sleep(600);
+  await api.smokeShot('demo-quiz');
+  ctx().setGame(undefined);
+  const box = (sel: string) => [...document.querySelectorAll(sel)].map((e) => { const r = e.getBoundingClientRect(); return [e.className, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; });
+  api.smokeResult({ ok: true, demo: true, layout: { split: box('.tab-body:not([style*=none]) .split, .tab-body:not([style*=none]) .split-child, .tab-body:not([style*=none]) .pane, .tab-body:not([style*=none]) .pane-term, .tab-body:not([style*=none]) .xterm') }, passed: 0, total: 0, seconds: Math.round((Date.now() - t0) / 1000), checks: [] });
+}
+
 export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
+  if (api.smokeDemo) return runDemo(ctx);
   const checks: { name: string; ok: boolean; detail?: unknown }[] = [];
   const check = (name: string, ok: unknown, detail?: unknown) => checks.push({ name, ok: !!ok, detail });
   const t0 = Date.now();
@@ -50,6 +114,12 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     const p = first;
     check('shell starts and shows a prompt', await until(() => p.prompts.length > 0, 20000), { ms: Date.now() - t0 });
     check('shell integration is active', p.integration);
+
+    // The skill-pack offer (Speedx): the smoke home has no skills, so it shows; dismiss it for this session.
+    const offer0 = await until(() => document.querySelector('[data-skills-command]'), 5000);
+    check('skills offer shows the Speedx install command', offer0?.textContent === skillInstallCommand(['nokibuzz/speedx']), offer0?.textContent);
+    clickButton('Not now');
+    check('skills offer closes on "Not now"', await until(() => !document.querySelector('[data-skills-offer]'), 2000));
 
     const run = async (cmd: string, ms = 15000) => {
       const before = p.last;
@@ -71,19 +141,25 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     r = await run('seq 1 30000', 30000);
     const seqMs = r ? (r.end ?? 0) - r.start : -1;
     check('30,000 lines of output', r?.exit === 0 && screen(p).includes('30000'), { ms: seqMs });
-    r = await run('sleep 2');
+    const beforeSleep = p.last;
+    api.ptyWrite(p.id, 'sleep 2\r');
+    check('tab title shows the running command', await until(() => tabTitle().title === 'sleep 2', 1800), tabTitle());
+    r = await until(() => p.last !== beforeSleep && p.last, 8000);
     check('duration measured (sleep 2)', r && (r.end ?? 0) - r.start >= 1900, r && (r.end ?? 0) - r.start);
     r = await run('git --version');
     check('git runs', r?.exit === 0, r?.exit);
     r = await run('rm -rf /tmp/vtsmoke-repo && git init -q /tmp/vtsmoke-repo && cd /tmp/vtsmoke-repo && touch a.txt b.txt');
     const git = await until(() => p.git.branch && p.git.dirty === 2 && p.git, 6000);
     check('git branch and changed files in the footer', git, p.git);
+    check('idle tab title: folder and git branch', await until(() => tabTitle().title === 'vtsmoke-repo' && tabTitle().detail === p.git.branch, 3000), tabTitle());
 
     // A fake coding agent: a script named claude that keeps printing.
-    await run("mkdir -p /tmp/vtsmoke-bin && printf '#!/bin/sh\\nwhile true; do echo thinking; sleep 0.3; done\\n' > /tmp/vtsmoke-bin/claude && chmod +x /tmp/vtsmoke-bin/claude");
+    // It sets a window title the way Claude Code does (a spinner and the topic).
+    await run(`mkdir -p /tmp/vtsmoke-bin && printf '%s\\n' '#!/bin/sh' 'printf "\\033]2;✳ Fix login redirect\\007"' 'while true; do echo thinking; sleep 0.3; done' > /tmp/vtsmoke-bin/claude && chmod +x /tmp/vtsmoke-bin/claude`);
     api.ptyWrite(p.id, '/tmp/vtsmoke-bin/claude\r');
     const agent = await until(() => p.agent === 'Claude Code' && p.status() === 'working', 8000);
     check('agent on the tab: Claude Code working', agent, { agent: p.agent, status: p.status(), fg: p.fgAll });
+    check('agent tab title: Claude Code · its topic', await until(() => tabTitle().title === 'Claude Code' && tabTitle().detail === 'Fix login redirect', 3000), tabTitle());
     const beforeStop = p.last;
     api.ptyWrite(p.id, '\x03');
     const stopped = await until(() => p.last !== beforeStop && p.last, 6000);
@@ -113,6 +189,21 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await run(`vt open http://localhost:${port}/app/web`);
     b = await settle(`http://localhost:${port}/app/web`, 'ok web');
     check('cross-origin sign-in (SSO) comes back to the page', b, b ?? (await api.smokeBrowser()));
+    // Programs that use $BROWSER (gh, vite, python) open pages in the panel.
+    await run(`"$BROWSER" http://127.0.0.1:${port}/app/fromtool`);
+    b = await settle(`http://127.0.0.1:${port}/app/fromtool`, 'ok fromtool');
+    check('$BROWSER opens a page in the browser panel', b, b ?? (await api.smokeBrowser()));
+    await run('vt agent nosuchagent');
+    check('vt agent with an unknown name explains', await until(() => screen(p).includes('unknown agent "nosuchagent"'), 2000));
+    ctx().setPalette('agents');
+    const agentList = await until(() => document.querySelector('.palette') && (document.querySelectorAll('.palette-item').length === ctx().getAgents().length || document.querySelector('.palette-empty')), 2000);
+    check('agent palette lists the agents found on PATH', agentList, ctx().getAgents());
+    ctx().setPalette('commands');
+    await sleep(200);
+    typeInto(document.querySelector('.palette input'), 'example.com/docs');
+    check('palette offers to open a typed web address', await until(() => document.querySelector('.palette-item .label')?.textContent === 'Open in browser panel: example.com/docs', 2000));
+    ctx().setPalette(undefined);
+    await sleep(200);
 
     // Environment links and the deploy offer.
     ctx().saveSettings({
@@ -158,9 +249,15 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await api.smokeShot('snow');
     check('snow falls', document.querySelector('[data-fx=snow]'));
     ctx().setFx({});
-    ctx().setGame('quiz');
+    ctx().openQuiz();
     await sleep(400);
-    check('quiz opens', document.querySelector('[data-fun=quiz]'));
+    check('quiz opens with the topic list', document.querySelector('[data-fun=quiz] [data-quiz=topics]'));
+    await api.smokeShot('quiz-topics');
+    ctx().setGame(undefined);
+    await sleep(100);
+    ctx().openQuiz('java');
+    await sleep(400);
+    check('quiz starts a Java round', document.querySelector('[data-fun=quiz] header')?.textContent?.includes('Java') && document.querySelectorAll('.quiz-options button').length === 4);
     await api.smokeShot('quiz');
     ctx().setGame('snake');
     await sleep(900);

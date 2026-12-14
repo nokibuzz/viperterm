@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 /**
@@ -54,8 +54,11 @@ viperterm() {
   if [[ $# -eq 0 || "$1" == help || "$1" == -h || "$1" == --help ]]; then
     builtin print -r -- "viperterm open <url>                      open a page in the browser panel
 viperterm env <env> [component] [link]    open an environment link (Argo CD, logs, the app)
+viperterm agent [claude|codex|…]          start a coding agent in a new tab here
+viperterm skills                          install the agent skill packs (Speedx) in a new tab
 viperterm notify <text>                   desktop notification
-viperterm snow | matrix | quiz | snake    for fun
+viperterm quiz [java|spring|react|ts|devops|sql|design|git]   interview-style quiz
+viperterm snow | matrix | snake | sprint  for fun
 (vt is a short name, unless you already have a vt command)"
     return 0
   fi
@@ -99,14 +102,36 @@ viperterm() {
   if [ $# -eq 0 ] || [ "$1" = help ] || [ "$1" = -h ] || [ "$1" = --help ]; then
     printf '%s\\n' "viperterm open <url>                      open a page in the browser panel
 viperterm env <env> [component] [link]    open an environment link (Argo CD, logs, the app)
+viperterm agent [claude|codex|…]          start a coding agent in a new tab here
+viperterm skills                          install the agent skill packs (Speedx) in a new tab
 viperterm notify <text>                   desktop notification
-viperterm snow | matrix | quiz | snake    for fun
+viperterm quiz [java|spring|react|ts|devops|sql|design|git]   interview-style quiz
+viperterm snow | matrix | snake | sprint  for fun
 (vt is a short name, unless you already have a vt command)"
     return 0
   fi
   printf '\\e]7701;vt;%s;%s\\a' "$VIPERTERM_NONCE" "$(printf '%s\\n' "$@" | base64 | tr -d '\\n')"
 }
 type vt >/dev/null 2>&1 || vt() { viperterm "$@"; }
+`;
+
+/**
+ * Set as $BROWSER inside ViperTerm: programs that open a web page (gh, vite, python's webbrowser) send it to the
+ * browser panel. It uses the same per-shell secret as `vt`. Without a terminal, or for other URLs, it falls back to
+ * macOS `open`.
+ */
+export const BROWSER_SCRIPT = `#!/bin/sh
+# ViperTerm: open a web page in the browser panel. Falls back to macOS open.
+url="$1"
+case "$url" in
+  http://*|https://*) ;;
+  *) exec /usr/bin/open "$@" ;;
+esac
+if [ -n "$VIPERTERM_NONCE" ] && { : > /dev/tty; } 2>/dev/null; then
+  printf '\\033]7701;vt;%s;%s\\007' "$VIPERTERM_NONCE" "$(printf 'open\\n%s\\n' "$url" | base64 | tr -d '\\n')" > /dev/tty
+else
+  exec /usr/bin/open "$url"
+fi
 `;
 
 export interface ShellLaunch {
@@ -125,6 +150,8 @@ export function installIntegration(dir: string): void {
   writeFileSync(join(zsh, '.zlogin'), loader('.zlogin'));
   writeFileSync(join(zsh, 'viperterm.zsh'), ZSH_INTEGRATION);
   writeFileSync(join(dir, 'viperterm.bash'), BASH_RC);
+  writeFileSync(join(dir, 'viperterm-open'), BROWSER_SCRIPT);
+  chmodSync(join(dir, 'viperterm-open'), 0o755);
 }
 
 /** How to start `shell` as a login shell, with or without the integration. */

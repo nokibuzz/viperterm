@@ -1,98 +1,154 @@
-<p align="center"><img src="build/icon.png" width="128" alt="ViperTerm icon"></p>
+<p align="center"><img src="docs/icon.png" width="112" alt="ViperTerm icon"></p>
 
-# ViperTerm
+<h1 align="center">ViperTerm</h1>
 
-A terminal for your own zsh or bash. It also gives you your inbox, your coding agents, a browser and your
-environments, each one key away.
+<p align="center"><b>Your own zsh or bash, plus your coding agents, inbox, browser and environments in the same window.</b><br>
+macOS · Apple Silicon and Intel · free and open source (Apache-2.0)</p>
 
-- **A normal terminal first.** It runs your login shell with your dotfiles. Plugins such as
-  zsh-autosuggestions, fzf, oh-my-zsh or powerlevel10k keep working, because ViperTerm loads your rc files
-  and never edits them. It has tabs, splits, WebGL rendering and session restore.
-- **It knows what needs you.** Each tab shows a status scale:
-  - Claude Code, Codex and other agents show as *working* or *your turn*.
-  - A finished command in a background tab shows ✓ or ✗.
-  - A bell or a program notification raises a red badge and a desktop notification.
-- **Inbox (⌘I).** [Dev Inbox](https://github.com/nokibuzz/dev-inbox) cards: merge requests waiting for you,
-  failed pipelines, Jira issues, agent sessions.
-- **Browser (⌘B).** A real Chromium view next to your shell. ⌘+click a link to open it there. After a
-  sign-in, it comes back to the page you asked for.
-- **Environments (⌘E).** Open Argo CD, logs or the app itself for `staging · payments-api` with one click,
-  or with `vt env staging payments-api`. You need no API token, only the URL pattern.
-- **Activity (⇧⌘A).** Every command from every tab, with its exit code and duration. Click one to jump to it.
-- **The viper theme.** Green and red, faint scales, and the viper in the background. The tab bar is the
-  snake's body. *daylight* and *matrix* themes are included.
+<p align="center"><img src="docs/screenshot.png" alt="ViperTerm with Claude Code working in a split, an npm run dev tab and the inbox panel"></p>
+<p align="center"><sub>Demo scene: the agent is a scripted stand-in, and the inbox shows Dev Inbox's synthetic data.</sub></p>
 
-> **Status: early (v0.2).** macOS only, as one universal app (Apple Silicon and Intel). The app is
-> ad-hoc signed and **not notarized**. See [First start](#first-start). What was tested is listed under
-> [Tests](#tests).
+## Why
+
+A normal day in the terminal also means a browser for merge requests, another for Argo CD or Grafana, and
+a chat app. On top of that you keep checking whether Claude Code or Codex is waiting for you. ViperTerm
+keeps all of that next to your shell:
+
+| You want to… | In ViperTerm |
+|---|---|
+| know which agent needs you | Each tab says **Claude Code · Fix login redirect** and turns red when the agent rings for you (a permission prompt, for example). |
+| see what a tab is doing | Tabs show the agent and its topic, the running command (`npm run dev`), or the folder and git branch. Double-click a tab to rename it. |
+| start an agent | **✦ agent** in the tab bar, ⇧⌘N or `vt agent codex` opens a new tab in the same folder. |
+| open a link without leaving the terminal | ⌘+click, `vt open <url>`, or any tool that opens a browser (`gh`, `vite`, Python). It loads in the built-in browser panel. |
+| check a deploy | `vt env prod payments-api` opens Argo CD, logs or the app from your URL patterns. You need no API token. |
+| see your merge requests and alerts | The inbox panel (⌘I) shows [Dev Inbox](https://github.com/nokibuzz/dev-inbox) cards. |
+| practise for an interview while CI runs | `/quiz java`: 123 interview-style questions across 8 topics. |
+
+It is a normal terminal first. Your shell, your dotfiles, oh-my-zsh, powerlevel10k, zsh-autosuggestions and
+fzf all keep working, because ViperTerm loads your rc files and never edits them.
+
+> **Status: early (v0.3).** macOS only, as one universal app. The app is ad-hoc signed and **not
+> notarized** (see [First start](#first-start)). Tested on an Intel Mac; not yet run on Apple Silicon
+> hardware. [What is tested](#tests).
 
 ## Install
-
-**One command.** It downloads the latest release, copies it to Applications and opens it:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nokibuzz/viperterm/main/install.sh | bash
 ```
 
-Run the same command again to update. You can read [`install.sh`](install.sh) first; it is short.
+The script downloads the latest release, copies ViperTerm to Applications and opens it. Run it again to
+update. It is short: [read it first](install.sh) if you like.
 
 **Or by hand:** download `ViperTerm-<version>-universal.dmg` from
-[Releases](https://github.com/nokibuzz/viperterm/releases) and drag ViperTerm to Applications. The same app
-runs natively on Apple Silicon and on Intel. *About ViperTerm* in the palette (⇧⌘P) shows which one you are on.
+[Releases](https://github.com/nokibuzz/viperterm/releases) and drag ViperTerm to Applications.
 
 ### First start
 
-ViperTerm is not notarized by Apple yet. A DMG downloaded in a browser is therefore blocked the first time:
+ViperTerm is not notarized by Apple yet, so macOS blocks a downloaded DMG the first time:
 
-- macOS 15 and later: open the app once. Then go to **System Settings → Privacy & Security** and click
-  **Open Anyway**.
-- Or, in a terminal: `xattr -dr com.apple.quarantine /Applications/ViperTerm.app`
+- Open the app once. Then go to **System Settings → Privacy & Security → Open Anyway**.
+- Or run `xattr -dr com.apple.quarantine /Applications/ViperTerm.app`.
 
-The install script does this step for you. On a managed (company) Mac, check your IT policy first: some
-policies block apps that are not notarized.
+The install script does this step for you. On a company Mac, check your IT policy first.
 
-## Use
+## Your first five minutes
+
+1. **Split and run something.** Press ⌘D, then run `npm run dev` (or any long command) on the right. The tab
+   now says `npm run dev`.
+2. **Start an agent.** Click **✦ agent** and pick Claude Code or Codex. When it waits for you, the tab shows
+   *your turn*. When it asks for permission, the tab turns red and you get a notification.
+3. **Open a page.** Run `vt open github.com`, or ⌘+click any link. The browser panel opens on the right.
+4. **Add your environments.** Press ⌘E and click **Insert this example**, then edit the URLs (see
+   [Environment links](#environment-links)).
+5. **Take a quiz.** Run `vt quiz` and pick a topic with keys 1–9.
+
+The first time, ViperTerm also offers to install the [Speedx](https://github.com/nokibuzz/speedx) agent
+skills (see [Agent skills](#agent-skills)).
+
+## Keys
 
 | Keys | Action |
 |---|---|
-| ⌘T / ⌘W | New tab / close pane (asks first if something is running) |
+| ⌘T / ⇧⌘N | New tab / new agent tab |
 | ⌘D / ⇧⌘D | Split right / split down |
 | ⌥⌘ + arrows | Move between panes |
 | ⌘1…⌘9, ⇧⌘[ ⇧⌘] | Go to a tab |
-| ⇧⌘P | Command palette (also: themes, fun, recent folders, environment links, About) |
+| ⌘W | Close the pane (asks first if something is running) |
+| ⇧⌘P | Command palette: every action, themes, fun, recent folders, or type a web address |
 | ⌘R | Search shell history. Enter types the command; you press Enter to run it. |
-| ⌘F | Find in the terminal |
-| ⌘K | Clear |
+| ⌘F / ⌘K | Find / clear |
 | ⌘↑ / ⌘↓ | Jump to the previous / next command |
-| ⌘I / ⌘B / ⌘E / ⇧⌘A | Inbox / browser / environments / activity |
+| ⌘I / ⌘B / ⌘E / ⇧⌘A | Inbox / browser / environments / activity panel |
 | ⌘= ⌘- ⌘0 | Text size |
-| ⌘← ⌘→ ⌘⌫ | Start of line, end of line, delete line (like Terminal.app) |
-| ⌥← ⌥→ | Word left, word right |
 
-Option still types characters such as `@`, `š` or `[` on European keyboards. To use Option as Meta (Alt)
-instead, run *Option as Meta* in the palette.
+Option still types `@`, `š` or `[` on European keyboards. To use Option as Meta (Alt), run *Option as
+Meta* in the palette.
+
+## Features
 
 ### The `vt` command
 
-Inside ViperTerm, your shell has a `viperterm` command, with `vt` as its short name. `vt` is not defined if
-you already have a `vt` command.
+Inside ViperTerm your shell has a `viperterm` command, with `vt` as its short name. If you already have a
+`vt` command, ViperTerm does not define the alias.
 
 ```bash
 vt open gitlab.example.com/group/project/-/merge_requests   # page in the browser panel
 vt env staging payments-api            # first environment link for staging · payments-api
 vt env prod payments-api logs          # a named link
+vt agent codex                         # Codex in a new tab, same folder
+vt skills                              # install or update the agent skill packs
 vt notify "migration done"             # desktop notification
-vt snow | vt matrix | vt quiz | vt snake
+vt quiz spring                         # interview-style quiz (java, spring, react, ts, devops, sql, design, git)
+vt snow | vt matrix | vt snake | vt sprint
 ```
 
-It works by sending an escape sequence with a secret that only this shell knows. If a file you `cat`
-contains the same sequence, ViperTerm ignores it.
+`vt` works by printing an escape sequence that carries a secret only this shell knows. If a file you `cat`
+contains the same sequence, ViperTerm ignores it. No `vt` action runs a command on its own: each one opens a
+page, a tab you can see, a notification or a fun mode.
+
+### Agents and tab names
+
+ViperTerm reads the foreground process of each tab. It recognizes Claude Code, Codex, Gemini CLI, Cursor
+Agent, opencode and Aider. An agent tab shows one of three states:
+
+- **working:** output in the last 3 seconds;
+- **your turn:** the agent is quiet;
+- **needs you:** red; the agent rang the bell or sent a notification.
+
+The tab name comes from what runs in it:
+
+- **An agent:** its name and the topic it puts in the window title, for example *Claude Code · Refund
+  idempotency key*.
+- **A running command:** the command, skipping `cd` and `clear`. So `cd web && npm run dev` reads *npm run dev*.
+- **Nothing running:** the folder and its git branch.
+
+Double-click a tab to give it your own name. The name is kept with the session.
+
+To get *needs you* for permission prompts, let the agent notify the terminal:
+
+- **Claude Code:** `/config` → Notifications → *terminal bell*.
+- **Codex:** turn on `tui.notifications` in `~/.codex/config.toml`. Whether this reaches ViperTerm (OSC 9 or
+  the bell) is not verified yet.
+
+### Browser panel
+
+The browser panel is a real Chromium view next to your shell. It is sandboxed: it loads only `http` and
+`https`, and its cookies are kept apart from the app. Pages open there from:
+
+- ⌘+click on a link (⇧⌘+click opens your default browser instead);
+- `vt open <url>`, or a web address typed in the palette;
+- **tools that open a browser.** Inside ViperTerm, `$BROWSER` points to a small script that sends the page to
+  the panel. `gh`, Vite, Python's `webbrowser` and other tools that honor `$BROWSER` open pages there. If you
+  set your own `BROWSER`, ViperTerm leaves it alone. Turn this off with `"browserEnv": false`.
+
+**After a sign-in, you land on the page you asked for.** Many sign-in flows end on a dashboard. ViperTerm
+notices this, including SSO on another domain and server redirects, and opens your page once more.
 
 ### Environment links
 
-Many tools have predictable URLs. Only the component and the environment change, for example
-`https://argocd.example.com/applications/payments-api-staging`. Describe the pattern once in settings
-(⌘,), under `environments`:
+Many tools have predictable URLs: only the component and the environment change. Describe the pattern once
+in settings (⌘,), under `environments`:
 
 ```json
 "environments": {
@@ -109,52 +165,31 @@ Many tools have predictable URLs. Only the component and the environment change,
 }
 ```
 
-- **Placeholders.** `{env}` and `{component}` are filled in for you. You can add your own values with
-  `vars`, for an environment or a component. A link with a value missing is skipped.
-- **Which component.** The Envs panel picks the component from the tab's repo or folder name.
+<p align="center"><img src="docs/environments.png" width="760" alt="The Envs panel with Argo CD, logs and health links for payments-api in dev"></p>
+
+- **Placeholders.** ViperTerm fills in `{env}` and `{component}`. Add your own values with `vars` on an
+  environment or a component. A link with a missing value is skipped.
+- **Which component.** The Envs panel picks it from the tab's repo or folder name.
 - **After a deploy.** When a command from `deployCommands` succeeds, ViperTerm offers the links for the
-  environment and component named in it. `helm upgrade payments-api -n prod` and
-  `argocd app sync payments-api-prod` both work. Set `"afterDeploy": "open"` to open the first link right
-  away, or `"off"` to turn the offer off.
-- **Sign-in.** If the page asks you to sign in, sign in once in the browser panel. Many sign-in flows end on
-  a dashboard, not on the page you asked for. ViperTerm notices this and opens your page once more. Cookies
-  stay until you clear them.
+  environment and component named in it. Both `helm upgrade payments-api -n prod` and
+  `argocd app sync payments-api-prod` work. Set `"afterDeploy": "open"` to open the first link right away, or
+  `"off"` to turn the offer off.
 
-### Shell integration
+### Agent skills
 
-ViperTerm sees where a command starts and ends, its exit code, its duration and the current folder. It uses
-standard escape sequences: OSC 133 for prompt and command marks, and OSC 7 for the folder. With this it:
+On first start, ViperTerm offers to install [Speedx](https://github.com/nokibuzz/speedx): 14 skills for
+Claude Code, Codex and Cursor (ticket triage, review, verified changes, handover). The offer appears only if
+the skills are not in `~/.claude/skills` or `~/.agents/skills` yet.
 
-- puts a green or red mark next to each command (hover for exit code and duration);
-- shows the last command, the git branch and the number of changed files in the pane footer;
-- jumps between commands with ⌘↑ and ⌘↓;
-- opens new tabs and splits in the same folder;
-- notifies you when a long command (15 s or more) finishes in a tab you are not looking at.
+- **Install in a new tab** runs this command in a tab you can see:
+  `npx -y skills add nokibuzz/speedx -g -a claude-code codex cursor -s '*' -y`.
+- **Not now** hides the offer until the next start. **Don't ask again** hides it for good.
+- To update later, run `vt skills` or *Agent skills* in the palette.
+- To add other packs, or to turn the offer off, edit `skillPacks` in settings, for example
+  `["nokibuzz/speedx", "you/your-skills"]` or `[]`.
 
-How it loads, without touching your files:
-
-- **zsh:** ViperTerm starts zsh with `ZDOTDIR` pointing at its own folder. Each file there first loads
-  *your* `.zshenv`, `.zprofile` and `.zshrc`. Then it adds two hooks and gives `ZDOTDIR` back.
-- **bash:** `--rcfile` loads your profile like a login shell, then adds the hooks. This works with the
-  bash 3.2 that macOS ships.
-- **Other shells** (fish, nu) start as login shells, without integration.
-
-To turn it off, set `"shellIntegration": false` in settings.
-
-### Agents on tabs
-
-ViperTerm reads the foreground process of each tab. When it is Claude Code, Codex, Gemini CLI, Aider,
-opencode or Cursor Agent, the tab shows one of these:
-
-- **working:** output in the last 3 seconds;
-- **your turn:** the agent is quiet;
-- **needs you:** red; the agent rang the bell or sent a notification.
-
-To get *needs you* for permission prompts, let the agent notify the terminal:
-
-- **Claude Code:** `/config` → Notifications → *terminal bell*.
-- **Codex:** turn on `tui.notifications` in `~/.codex/config.toml`. Whether Codex then reaches ViperTerm
-  (OSC 9 or the bell) is not verified yet. The Dev Inbox Codex hooks work either way.
+The [skills CLI](https://www.skills.sh/docs/cli) collects telemetry by default. On a company laptop, follow
+the [Speedx offline install](https://github.com/nokibuzz/speedx/blob/main/SETUP.md#company-laptop) instead.
 
 ### Dev Inbox
 
@@ -164,21 +199,47 @@ state.
 1. Install Dev Inbox once:
    `git clone https://github.com/nokibuzz/dev-inbox.git && cd dev-inbox && npm ci && npm run build && npm link`
 2. Open the panel (⌘I) and click **Setup**. The wizard opens in a new tab. Connect the sources you can access,
-   for example GitLab and Jira. Turn off the ones you cannot get a token for: `dev-inbox source argocd off`.
+   for example GitLab and Jira, and turn off the rest: `dev-inbox source argocd off`.
 3. **Doctor** shows what works.
 
-If `dev-inbox` is not on your PATH, the panel asks how to run it, for example
-`node ~/dev-inbox/dist/cli.js`. Until real sources are connected, the panel says **SYNTHETIC DATA**.
+Until real sources are connected, the panel shows Dev Inbox's synthetic data and says **SYNTHETIC DATA**.
 
-### For fun
+### Shell integration
 
-These are in the palette, or available as `vt` commands:
+ViperTerm sees where each command starts and ends, its exit code, its duration and the current folder. It
+uses standard escape sequences: OSC 133 for prompt and command marks, and OSC 7 for the folder. With this it:
 
-- `/snow`: snow falls over the window. The terminal keeps working underneath.
-- `/matrix`: green rain. Pair it with the *matrix* theme.
-- `/quiz`: five developer questions (git, shell, HTTP, Kubernetes, SQL, Spring, TypeScript), keys 1–4.
-- `/snake`: the viper mini game. Arrows or WASD; your best score is kept.
-- `/sprint`: type a real-world command as fast as you can and see your words per minute.
+- marks each command green or red (hover a mark for its exit code and duration);
+- shows the last command, the git branch and the number of changed files in the pane footer;
+- lists every command from every tab in the Activity panel (⇧⌘A);
+- jumps between commands with ⌘↑ and ⌘↓;
+- opens new tabs and splits in the same folder;
+- notifies you when a command of 15 s or more finishes in a tab you are not looking at.
+
+How it loads, without touching your files:
+
+- **zsh:** ViperTerm starts zsh with `ZDOTDIR` pointing at its own folder. Each file there first loads
+  *your* `.zshenv`, `.zprofile` and `.zshrc`, then adds two hooks and gives `ZDOTDIR` back.
+- **bash:** `--rcfile` loads your profile like a login shell, then adds the hooks. This works with the
+  bash 3.2 that macOS ships.
+- **Other shells** (fish, nu) start as login shells, without integration.
+
+To turn it off, set `"shellIntegration": false`.
+
+### Quiz and fun
+
+<p align="center"><img src="docs/quiz.png" width="760" alt="A Spring Boot quiz question over the terminal"></p>
+
+- `/quiz`: 123 original, interview-style questions on Java, Spring Boot, React, JavaScript & TypeScript,
+  DevOps & Kubernetes, databases & SQL, system design & HTTP, and git & shell. A round has five questions.
+  The answers are shuffled every time, and each one comes with a short explanation. ViperTerm keeps your best
+  score per topic.
+- `/snake`: the viper mini game. Use the arrows or WASD; your best score is kept.
+- `/sprint`: type a real-world command as fast as you can.
+- `/snow` and `/matrix`: snow or green rain over the window. The terminal keeps working underneath.
+
+Themes: *viper* (green and red, faint scales, the viper in the corner), *daylight* and *matrix*. You can
+turn the background art off in the palette.
 
 ## Settings
 
@@ -194,6 +255,8 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   "shell": "/bin/zsh",
   "shellIntegration": true,
   "links": "browser",
+  "browserEnv": true,
+  "skillPacks": ["nokibuzz/speedx"],
   "notifyAfterSeconds": 15,
   "macOptionIsMeta": false,
   "restoreSession": true,
@@ -202,51 +265,48 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
 }
 ```
 
-- `theme`: `viper`, `daylight` or `matrix`.
-- `backgroundArt`: shows or hides the scales and the viper behind the terminal.
-- `links`: where ⌘+click opens a link, `browser` (the panel) or `external` (your default browser).
-  ⇧⌘+click opens the other one.
+`links` sets where ⌘+click opens a link: `browser` (the panel) or `external` (your default browser).
 
 ## Privacy and safety
 
-- **No telemetry, no accounts, no network calls of its own.** The browser panel loads only the pages you
-  open. A search in its URL bar goes to DuckDuckGo.
-- **The browser panel is sandboxed.** It has no access to ViperTerm or your files, and loads only `http` and
-  `https`. Its cookies are kept apart from the app.
-- **`vt` actions need this shell's secret.** No action can run a command. They open a page, a notification
-  or a fun mode.
-- **Session restore keeps tab layout and folders.** It does not keep terminal output.
-- **Command history.** ViperTerm keeps the commands you run in ViperTerm in its data folder, so ⌘R can find
-  them. It only reads your shell history files.
+- **No telemetry, no accounts, no network calls of its own.** The browser panel loads only pages you open.
+  A search in its address bar goes to DuckDuckGo.
+- **Visible actions.** Agent and skill installs run in a tab you can see. `vt` actions need this shell's
+  secret.
+- **Session restore** keeps tab names, layout and folders. It does not keep terminal output.
+- **History.** ViperTerm keeps the commands you run in ViperTerm in its data folder, so ⌘R can find them.
+  It only reads your shell history files.
 
 ## Tests
 
-- `npm test`: 27 unit tests. They cover the split layout, escape sequences, history parsing, environment
-  templates, deploy detection, sign-in return, `vt` decoding, the quiz bank, the snake game, settings and
-  the Dev Inbox stream.
-- `VIPERTERM_SMOKE=<dir>`: a scripted run through the real app, 30 checks. It writes `result.json` and
-  screenshots to `<dir>`. Last run (packaged universal app, Intel Mac): **30/30 with zsh, 29/29 with bash
-  3.2** (without the Dev Inbox check). The checks:
-  - standard commands: echo, `false` (exit 1), `cd`, `ls | head`, unicode and emoji, 30,000 lines of output
-    (129 ms), `sleep 2` duration, git;
-  - the git footer;
-  - a fake agent detected as *working* and stopped with Ctrl+C (exit 130);
+- `npm test`: 34 unit tests. They cover the split layout, escape sequences, history parsing, environment
+  templates, deploy detection, sign-in return, `vt` decoding, tab names, agents, skill packs, the quiz bank
+  and the snake game.
+- `VIPERTERM_SMOKE=<dir>`: a scripted run through the real app, with 40 checks and screenshots. The release
+  notes give the result for the packaged app. The checks cover:
+  - standard commands: echo, `false` (exit 1), `cd`, `ls | head`, unicode and emoji, 30,000 lines of output,
+    `sleep 2`, git;
+  - tab names for a running command, an idle git folder and an agent with its topic;
+  - a stand-in agent detected as *working* and stopped with Ctrl+C (exit 130);
   - splits, and a bell badge in a background pane;
-  - `vt open` with a same-origin sign-in and with a cross-origin SSO, both returning to the requested page;
+  - the browser panel: `vt open` with a same-origin sign-in and with SSO, `$BROWSER`, and a web address typed
+    in the palette;
   - `vt env`, the deploy offer, and a `vt` sequence without the key being ignored;
-  - activity, Dev Inbox cards, the three themes and every fun mode.
+  - the agent palette, the Speedx offer, the activity panel and Dev Inbox cards;
+  - the three themes, the quiz topics and every fun mode.
 - **Not yet tested:** a real Apple Silicon Mac, a real company SSO, and real Codex or Claude Code
   notifications.
 
 ## Roadmap
 
-- Map Dev Inbox agent sessions to tabs by tty, so *waiting for permission* shows on the tab itself.
+- Map Dev Inbox agent sessions to tabs by tty, so *waiting for permission* shows on the right tab without
+  the bell.
+- Browser tabs in the panel, and a browser view as a split.
 - Smarter environment links: learn components from Argo CD or GitLab, and keep one environment per tab.
-- App-level suggestions from history and the current folder, next to zsh-autosuggestions.
-- A settings screen, theme editor and font picker; personal profiles for work and home projects.
+- Suggestions from history and the current folder, next to zsh-autosuggestions.
+- A settings screen and personal profiles.
 - Signed and notarized builds, auto-update.
-- Confluence and Microsoft Teams (calendar) cards through Dev Inbox.
-- More mini tasks; Linux build.
+- Confluence and Microsoft Teams calendar cards through Dev Inbox; a Linux build.
 
 ## Development
 
@@ -256,15 +316,18 @@ npm run dev        # build and start
 npm test           # unit tests
 npm run typecheck
 npm run dist       # universal DMG and zip in release/
-VIPERTERM_SMOKE=/tmp/vt npx electron .   # scripted check of the real app
+VIPERTERM_SMOKE=/tmp/vt npx electron .                    # scripted check of the real app
+VIPERTERM_DEMO=1 VIPERTERM_SMOKE=/tmp/vt npx electron .   # demo scene for screenshots
 ```
+
+Run the demo with `HOME` set to a throwaway folder that has a plain `.zshrc` and a stand-in `claude`
+script, so no real name or host appears in the screenshots.
 
 Stack: Electron 45, xterm.js 6 (WebGL), node-pty 1.1, React 19, Vite 8.
 
 - The main process (`src/main`) owns the shells, the Dev Inbox process and the browser view.
-- The page (`src/renderer`) talks to the main process only through the bridge in `src/preload`.
-- Pure logic is in `src/shared`, with tests in `test/`. It covers the layout tree, escape sequences,
-  environments, sign-in return, the quiz and the game.
+- The page (`src/renderer`) talks to it only through the bridge in `src/preload`.
+- Pure logic lives in `src/shared`, with tests in `test/`.
 
 The viper artwork is shared with [ViperCue](https://github.com/nokibuzz/vipercue).
 

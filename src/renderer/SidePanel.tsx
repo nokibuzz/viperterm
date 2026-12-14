@@ -122,7 +122,7 @@ function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSessi
         {sessions.map((s) => (
           <div
             key={s.id}
-            className={`row session ${s.state}`}
+            className={`item-row session ${s.state}`}
             onClick={() => {
               const why = focusSession(s);
               setMiss(why);
@@ -202,7 +202,7 @@ function Cards({ list, openCard, empty }: { list: InboxCard[]; openCard: (c: Inb
   return (
     <>
       {list.map((c) => (
-        <div key={c.id} className={`row card ${c.url ? 'link' : ''}`} onClick={() => openCard(c)} title={c.url ?? ''}>
+        <div key={c.id} className={`item-row card ${c.url ? 'link' : ''}`} onClick={() => openCard(c)} title={c.url ?? ''}>
           <span className="row-main">
             <span className="row-title">{c.title}</span>
             <span className="row-sub">
@@ -301,7 +301,7 @@ function ActivityView({ list, show }: { list: ActivityEntry[]; show: (e: Activit
       {shown.map((e) => {
         const failed = e.exit !== undefined && e.exit !== 0;
         return (
-          <div key={e.key} className="row" onClick={() => show(e)} title="Jump to this command">
+          <div key={e.key} className="item-row" onClick={() => show(e)} title="Jump to this command">
             <span className={`dot ${failed ? 'failed' : 'done'}`} />
             <span className="row-main">
               <span className="row-title mono">{e.text ?? '(command)'}</span>

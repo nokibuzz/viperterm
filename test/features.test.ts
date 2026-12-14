@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { onRedirect, onSettled, startAuthReturn } from '../src/shared/authReturn.js';
 import { expandLink, guessComponent, isDeployCommand, linksFor, normalizeEnvs, parseDeploy } from '../src/shared/envs.js';
 import { parseViperOsc } from '../src/shared/osc.js';
-import { QUESTIONS, quizRound } from '../src/shared/quiz.js';
+import { findTopic, QUESTIONS, quizRound, TOPICS } from '../src/shared/quiz.js';
+import { cleanProgramTitle, findAgent, skillInstallCommand, skillPackName, tabTitle } from '../src/shared/tabs.js';
 import { newGame, step, turn } from '../src/shared/snake.js';
 
 const envs = normalizeEnvs({
@@ -79,19 +80,69 @@ describe('vt shell command sequence', () => {
 });
 
 describe('quiz', () => {
-  it('has well-formed questions with unique text', () => {
-    expect(QUESTIONS.length).toBeGreaterThanOrEqual(30);
+  it('has well-formed questions with unique text in every topic', () => {
+    expect(QUESTIONS.length).toBeGreaterThanOrEqual(100);
     for (const q of QUESTIONS) {
       expect(q.options.length).toBe(4);
-      expect(q.answer).toBeGreaterThanOrEqual(0);
-      expect(q.answer).toBeLessThan(4);
       expect(new Set(q.options).size).toBe(4);
+      expect(q.why.length).toBeGreaterThan(5);
     }
     expect(new Set(QUESTIONS.map((q) => q.q)).size).toBe(QUESTIONS.length);
+    for (const t of TOPICS) expect(QUESTIONS.filter((q) => q.topic === t.id).length).toBeGreaterThanOrEqual(15);
   });
-  it('draws a stable round for a seed', () => {
-    expect(quizRound(5, 42).map((q) => q.q)).toEqual(quizRound(5, 42).map((q) => q.q));
-    expect(new Set(quizRound(5, 7).map((q) => q.q)).size).toBe(5);
+  it('draws a stable round per seed, from one topic, with the right answer still marked', () => {
+    const a = quizRound(5, 'java', 42);
+    expect(a.map((q) => q.q)).toEqual(quizRound(5, 'java', 42).map((q) => q.q));
+    expect(a.every((q) => q.topic === 'java')).toBe(true);
+    for (const q of a) {
+      const original = QUESTIONS.find((x) => x.q === q.q)!;
+      expect(q.options[q.answer]).toBe(original.options[original.answer]);
+    }
+    expect(new Set(quizRound(5, undefined, 7).map((q) => q.q)).size).toBe(5);
+  });
+  it('spreads the right answer over all four positions', () => {
+    const positions = new Set(quizRound(QUESTIONS.length, undefined, 3).map((q) => q.answer));
+    expect(positions).toEqual(new Set([0, 1, 2, 3]));
+  });
+  it('finds topics by alias', () => {
+    expect(findTopic('k8s')).toBe('devops');
+    expect(findTopic('TS')).toBe('typescript');
+    expect(findTopic('Spring Boot')).toBe('spring');
+    expect(findTopic('cobol')).toBeUndefined();
+  });
+});
+
+describe('tab titles', () => {
+  const home = '/Users/me';
+  it('shows the agent and its topic, without spinner characters', () => {
+    expect(tabTitle({ agent: 'Claude Code', programTitle: '✳ Fix login redirect', cwd: '/Users/me/src/shop', home })).toEqual({ title: 'Claude Code', detail: 'Fix login redirect' });
+    expect(tabTitle({ agent: 'Codex', programTitle: 'codex', cwd: '/Users/me/src/shop', home })).toEqual({ title: 'Codex', detail: 'shop' });
+  });
+  it('shows the running command, then the folder and branch', () => {
+    expect(tabTitle({ command: 'npm run dev', cwd: '/Users/me/src/shop', home })).toEqual({ title: 'npm run dev', detail: 'shop' });
+    expect(tabTitle({ cwd: '/Users/me/src/shop', home, branch: 'main' })).toEqual({ title: 'shop', detail: 'main' });
+    expect(tabTitle({ cwd: home, home }).title).toBe('~');
+    expect(tabTitle({ command: 'x'.repeat(60) }).title.length).toBe(28);
+    expect(tabTitle({ command: 'cd ../web-app && clear && npm run dev' }).title).toBe('npm run dev');
+    expect(tabTitle({ command: 'cd /tmp' }).title).toBe('cd /tmp');
+  });
+  it('keeps a name you gave the tab, and ignores shell-theme titles', () => {
+    expect(tabTitle({ custom: 'backend', agent: 'Codex', cwd: '/a/b' })).toEqual({ title: 'backend', detail: 'Codex' });
+    expect(cleanProgramTitle('me@host: ~/src')).toBeUndefined();
+  });
+});
+
+describe('agents and skill packs', () => {
+  it('finds an agent by a short word', () => {
+    expect(findAgent('claude')?.bin).toBe('claude');
+    expect(findAgent('cursor')?.bin).toBe('cursor-agent');
+    expect(findAgent('Codex')?.name).toBe('Codex');
+    expect(findAgent('vim')).toBeUndefined();
+  });
+  it('builds the install command for valid packs only', () => {
+    expect(skillInstallCommand(['nokibuzz/speedx'])).toBe("npx -y skills add nokibuzz/speedx -g -a claude-code codex cursor -s '*' -y");
+    expect(skillInstallCommand(['a/b; rm -rf ~'])).toBe('');
+    expect(skillPackName('nokibuzz/speedx')).toBe('speedx');
   });
 });
 

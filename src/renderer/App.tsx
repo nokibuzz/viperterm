@@ -3,6 +3,8 @@ import type { IMarker } from '@xterm/xterm';
 import { guessComponent, isDeployCommand, linksFor, parseDeploy, type ResolvedLink } from '../shared/envs.js';
 import { mapPanes, neighbor, paneIds, removePane, setRatio, splitPane } from '../shared/layout.js';
 import { agentMatchesTool, normalizeUrl } from '../shared/osc.js';
+import { findTopic, TOPICS, type TopicId } from '../shared/quiz.js';
+import { AGENT_LAUNCHERS, findAgent, skillInstallCommand, skillPackName } from '../shared/tabs.js';
 import type { BrowserState, InboxStatus, LayoutNode, MenuAction, SavedSession, Settings, ThemeName } from '../shared/types.js';
 import { api } from './api.js';
 import { FindBar } from './FindBar.js';
@@ -20,6 +22,8 @@ interface Tab {
   id: string;
   layout: LayoutNode;
   active: string;
+  /** A name you gave the tab (double-click it). */
+  name?: string;
 }
 
 let seq = 0;
@@ -35,7 +39,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   const [activeTab, setActiveTab] = useState(0);
   const [side, setSide] = useState<SideView | undefined>(() => (localStorage.getItem('side') as SideView | null) ?? undefined);
   const [sideWidth, setSideWidth] = useState(() => Number(localStorage.getItem('sideWidth')) || 400);
-  const [palette, setPalette] = useState<'commands' | 'history'>();
+  const [palette, setPalette] = useState<'commands' | 'history' | 'agents'>();
   const [history, setHistory] = useState<string[]>([]);
   const [findFor, setFindFor] = useState<string>();
   const [inbox, setInbox] = useState<InboxState>(emptyInbox);
@@ -49,6 +53,10 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   const markers = useRef(new Map<string, IMarker>());
   const [fx, setFx] = useState<{ snow?: boolean; matrix?: boolean }>({});
   const [game, setGame] = useState<'quiz' | 'snake' | 'sprint' | 'about'>();
+  const [quizTopic, setQuizTopic] = useState<TopicId>();
+  const [agents, setAgents] = useState<string[]>([]);
+  const [skillsOffer, setSkillsOffer] = useState<string[]>();
+  const [renaming, setRenaming] = useState<string>();
   const [about, setAbout] = useState<{ version: string; arch: string; rosetta: boolean; electron: string }>();
   const [deployOffer, setDeployOffer] = useState<{ cmd: string; env?: string; component?: string; links: ResolvedLink[] }>();
   const [recentDirs, setRecentDirs] = useState<string[]>(() => JSON.parse(localStorage.getItem('recentDirs') ?? '[]') as string[]);
@@ -155,6 +163,18 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
 
   const runInTab = useCallback((command: string) => newTab({ input: command }), [newTab]);
 
+  // ---- coding agents and skill packs ----
+  const startAgent = useCallback((bin: string, cwd?: string) => newTab({ cwd, input: bin }), [newTab]);
+  const installSkills = useCallback((packs: string[]) => {
+    const cmd = skillInstallCommand(packs);
+    if (cmd) runInTab(cmd);
+    setSkillsOffer(undefined);
+  }, [runInTab]);
+  const openQuiz = (topic?: TopicId) => {
+    setQuizTopic(topic);
+    setGame('quiz');
+  };
+
   // ---- links, inbox cards, sessions ----
   const openLink = useCallback((url: string, other: boolean) => {
     const target = settingsRef.current!.links;
@@ -227,7 +247,20 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       case 'snow':
       case 'matrix':
         return setFx((f) => ({ ...f, [cmd]: !f[cmd] }));
-      case 'quiz':
+      case 'quiz': {
+        const topic = findTopic(rest[0]);
+        if (rest[0] && !topic) return say(id, `viperterm: no quiz topic "${rest[0]}". Topics: ${TOPICS.map((t) => t.aliases[0] ?? t.id).join(', ')}`, true);
+        return openQuiz(topic);
+      }
+      case 'agent': {
+        if (!rest[0]) return setPalette('agents');
+        const a = findAgent(rest[0]);
+        if (!a) return say(id, `viperterm: unknown agent "${rest[0]}". Try: ${AGENT_LAUNCHERS.map((x) => x.bin).join(', ')}`, true);
+        return startAgent(a.bin, pane?.cwd);
+      }
+      case 'skills':
+        if (!settings.skillPacks.length) return say(id, 'viperterm: no skill packs in settings ("skillPacks").', true);
+        return installSkills(settings.skillPacks);
       case 'snake':
       case 'sprint':
         return setGame(cmd);
@@ -283,7 +316,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
             return { type: 'pane', id };
           });
           const all = paneIds(layout);
-          return { id: newId('t'), layout, active: (st.active && ids.get(st.active)) || all[0] };
+          return { id: newId('t'), layout, active: (st.active && ids.get(st.active)) || all[0], name: st.title };
         });
         setTabs(restored);
         setActiveTab(Math.min(saved.activeTab ?? 0, restored.length - 1));
@@ -298,7 +331,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       const s: SavedSession = {
         version: 1,
         activeTab,
-        tabs: tabs.map((t) => ({ active: t.active, layout: mapPanes(t.layout, (p) => ({ type: 'pane', id: p.id, cwd: terminals.get(p.id)?.cwd })) })),
+        tabs: tabs.map((t) => ({ title: t.name, active: t.active, layout: mapPanes(t.layout, (p) => ({ type: 'pane', id: p.id, cwd: terminals.get(p.id)?.cwd })) })),
       };
       api.saveSession(s);
     }, 600);
@@ -346,6 +379,15 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   }, [terminals, terminals.version]);
 
   useEffect(() => localStorage.setItem('side', side ?? ''), [side]);
+
+  // Which agents you have, and whether the skill packs (Speedx) are installed yet.
+  useEffect(() => {
+    void api.agentsInstalled().then(setAgents);
+  }, []);
+  useEffect(() => {
+    if (!settings.skillPacks.length || localStorage.getItem('skills-offer') === 'never' || sessionStorage.getItem('skills-offer')) return;
+    void api.skillsMissing(settings.skillPacks).then((missing) => setSkillsOffer(missing.length ? missing : undefined));
+  }, [settings.skillPacks]);
   // The deploy offer goes away by itself after two minutes.
   useEffect(() => {
     if (!deployOffer) return;
@@ -398,6 +440,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     switch (a) {
       case 'new-tab':
         return newTab();
+      case 'new-agent':
+        return setPalette('agents');
       case 'close':
         if (!t || !pane) return;
         if (pane.busy() && !window.confirm(`Close this pane? "${pane.label()}" is still running.`)) return;
@@ -450,6 +494,17 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   useEffect(() => api.onMenu((a) => actions.current(a)), []);
 
   // ---- palette items ----
+  function agentItems(): PaletteItem[] {
+    const here = activePane?.cwd;
+    const where = here ? ` in ${here.replace(api.home, '~')}` : '';
+    const found = AGENT_LAUNCHERS.filter((a) => agents.includes(a.bin));
+    return found.map((a) => ({ id: `agent-${a.bin}`, label: `New agent tab: ${a.name}`, hint: `${a.bin}${where}`, run: () => startAgent(a.bin, here) }));
+  }
+  /** Typed text that looks like a web address: offer to open it in the browser panel. */
+  const urlItems = (q: string): PaletteItem[] =>
+    /^\S+\.\S+$/.test(q.trim()) || /^https?:\/\//i.test(q.trim())
+      ? [{ id: 'open-url', label: `Open in browser panel: ${q.trim()}`, hint: 'web page', run: () => { setSide('browser'); api.browserNavigate(normalizeUrl(q)); } }]
+      : [];
   const commandItems: PaletteItem[] = [
     { id: 'new-tab', label: 'New tab', hint: '⌘T', run: () => newTab() },
     { id: 'split-right', label: 'Split right', hint: '⌘D', run: () => split('row') },
@@ -474,7 +529,10 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     { id: 'settings', label: 'Open settings file', hint: '⌘,', run: () => api.openSettingsFile() },
     { id: 'snow', label: '/snow', hint: fx.snow ? 'stop the snow' : 'let it snow', run: () => setFx((f) => ({ ...f, snow: !f.snow })) },
     { id: 'matrix', label: '/matrix', hint: fx.matrix ? 'stop the rain' : 'green rain', run: () => setFx((f) => ({ ...f, matrix: !f.matrix })) },
-    { id: 'quiz', label: '/quiz', hint: '5 developer questions', run: () => setGame('quiz') },
+    { id: 'quiz', label: '/quiz', hint: 'interview-style questions: pick a topic', run: () => openQuiz() },
+    ...TOPICS.map((t) => ({ id: `quiz-${t.id}`, label: `/quiz ${t.aliases[0] ?? t.id}`, hint: t.name, run: () => openQuiz(t.id) })),
+    ...agentItems(),
+    { id: 'skills', label: `Agent skills: install or update ${settings.skillPacks.map(skillPackName).join(', ') || '(none set)'}`, hint: 'Claude Code, Codex, Cursor', run: () => installSkills(settings.skillPacks) },
     { id: 'snake', label: '/snake', hint: 'the viper mini game', run: () => setGame('snake') },
     { id: 'sprint', label: '/sprint', hint: 'type a command fast', run: () => setGame('sprint') },
     { id: 'about', label: 'About ViperTerm', hint: 'version, Apple Silicon or Intel', run: () => void api.about().then((a) => { setAbout(a); setGame('about'); }) },
@@ -497,8 +555,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   }));
 
   // ---- smoke test (VIPERTERM_SMOKE): a scripted run through the app, see smoke.ts ----
-  const smokeCtx = useRef({ terminals, inboxRef, actions, setSide, setFx, setGame, saveSettings, getActivity: () => activity, getDeployOffer: () => deployOffer, getTabs: () => tabsRef.current });
-  smokeCtx.current = { terminals, inboxRef, actions, setSide, setFx, setGame, saveSettings, getActivity: () => activity, getDeployOffer: () => deployOffer, getTabs: () => tabsRef.current };
+  const smokeCtx = useRef({ terminals, inboxRef, actions, setSide, setFx, setGame, openQuiz, saveSettings, setPalette, getActivity: () => activity, getDeployOffer: () => deployOffer, getTabs: () => tabsRef.current, getAgents: () => agents });
+  smokeCtx.current = { terminals, inboxRef, actions, setSide, setFx, setGame, openQuiz, saveSettings, setPalette, getActivity: () => activity, getDeployOffer: () => deployOffer, getTabs: () => tabsRef.current, getAgents: () => agents };
   useEffect(() => {
     if (api.smoke) void runSmoke(() => smokeCtx.current);
   }, []);
@@ -512,11 +570,43 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           {tabs.map((t, i) => {
             const panes = paneIds(t.layout).map((id) => terminals.get(id)).filter(Boolean) as TermPane[];
             const status = panes.map((p) => p.status()).sort((a, b) => STATUS_RANK.indexOf(a) - STATUS_RANK.indexOf(b))[0] ?? 'idle';
-            const label = terminals.get(t.active)?.label() ?? 'shell';
+            const pane = terminals.get(t.active);
+            const d = pane?.describe(t.name) ?? { title: t.name ?? 'shell' };
+            const tip = [d.title, d.detail, pane?.cwd?.replace(api.home, '~'), STATUS_TEXT[status]].filter(Boolean).join(' · ');
             return (
-              <div key={t.id} className={`tab ${i === activeTab ? 'active' : ''} ${status}`} onMouseDown={() => setActiveTab(i)} title={STATUS_TEXT[status] ? `${label} · ${STATUS_TEXT[status]}` : label}>
+              <div
+                key={t.id}
+                className={`tab ${i === activeTab ? 'active' : ''} ${status}`}
+                onMouseDown={() => setActiveTab(i)}
+                onDoubleClick={() => setRenaming(t.id)}
+                title={`${tip}\nDouble-click to rename`}
+                data-tab-title={d.title}
+              >
                 <span className={`dot ${status}`} />
-                <span className="tab-label">{label}</span>
+                {renaming === t.id ? (
+                  <input
+                    className="tab-rename"
+                    autoFocus
+                    defaultValue={t.name ?? ''}
+                    placeholder={pane?.describe().title ?? 'name'}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
+                      if (e.key === 'Escape') (e.target as HTMLInputElement).value = t.name ?? '';
+                    }}
+                    onBlur={(e) => {
+                      const name = e.target.value.trim() || undefined;
+                      setTabs((ts) => ts.map((x) => (x.id === t.id ? { ...x, name } : x)));
+                      setRenaming(undefined);
+                    }}
+                  />
+                ) : (
+                  <span className="tab-label">
+                    {d.title}
+                    {d.detail && <span className="tab-detail">{d.detail}</span>}
+                  </span>
+                )}
                 {panes.length > 1 && <span className="tab-count">{panes.length}</span>}
                 <button
                   className="tab-close"
@@ -533,6 +623,9 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           })}
           <button className="tab-new" onClick={() => newTab()} title="New tab (⌘T)">
             +
+          </button>
+          <button className="tab-agent" onClick={() => setPalette('agents')} title="New agent tab: Claude Code, Codex… (⇧⌘N)">
+            ✦ agent
           </button>
         </div>
         <div className="title-actions">
@@ -590,7 +683,42 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           />
         )}
       </div>
-      {palette === 'commands' && <Palette items={commandItems} placeholder="Type a command" onClose={() => setPalette(undefined)} />}
+      {palette === 'commands' && <Palette items={commandItems} extra={urlItems} placeholder="Type a command or a web address" onClose={() => setPalette(undefined)} />}
+      {palette === 'agents' && (
+        <Palette
+          items={agentItems()}
+          placeholder="Start a coding agent in a new tab"
+          empty="No coding agent found on your PATH (claude, codex, gemini, cursor-agent, opencode, aider)."
+          onClose={() => setPalette(undefined)}
+        />
+      )}
+      {skillsOffer && (
+        <div className="deploy-offer skills-offer" data-skills-offer>
+          <header>
+            <span>🐍 Agent skills</span>
+            <button className="icon" onClick={() => { sessionStorage.setItem('skills-offer', 'later'); setSkillsOffer(undefined); }}>
+              ✕
+            </button>
+          </header>
+          <p className="small">
+            {skillsOffer.includes('nokibuzz/speedx')
+              ? 'Add Speedx: 14 skills for Claude Code, Codex and Cursor (ticket, review, speedx, brief, smr…).'
+              : `Add the skill packs ${skillsOffer.join(', ')} for Claude Code, Codex and Cursor.`}
+          </p>
+          <p className="muted small mono" data-skills-command>{skillInstallCommand(skillsOffer)}</p>
+          <div className="chips">
+            <button className="chip on" onClick={() => installSkills(skillsOffer)}>
+              Install in a new tab
+            </button>
+            <button className="chip" onClick={() => { sessionStorage.setItem('skills-offer', 'later'); setSkillsOffer(undefined); }}>
+              Not now
+            </button>
+            <button className="chip" onClick={() => { localStorage.setItem('skills-offer', 'never'); setSkillsOffer(undefined); }}>
+              Don't ask again
+            </button>
+          </div>
+        </div>
+      )}
       {deployOffer && (
         <div className="deploy-offer" data-deploy-offer>
           <header>
@@ -620,7 +748,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       )}
       {fx.snow && <Snow />}
       {fx.matrix && <MatrixRain />}
-      {game === 'quiz' && <Quiz onClose={() => setGame(undefined)} />}
+      {game === 'quiz' && <Quiz topic={quizTopic} onClose={() => setGame(undefined)} />}
       {game === 'snake' && <SnakeMini onClose={() => setGame(undefined)} />}
       {game === 'sprint' && <TypeSprint onClose={() => setGame(undefined)} />}
       {game === 'about' && about && (

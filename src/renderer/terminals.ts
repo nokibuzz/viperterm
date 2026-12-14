@@ -4,7 +4,8 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal, type IMarker } from '@xterm/xterm';
-import { agentOf, isShell, parseNotify, parseOsc133, parseOsc7, parseViperOsc, VIPER_OSC } from '../shared/osc.js';
+import { tabTitle, type TabTitle } from '../shared/tabs.js';
+import { agentOf, commandName, isShell, parseNotify, parseOsc133, parseOsc7, parseViperOsc, VIPER_OSC } from '../shared/osc.js';
 import type { GitInfo, PtyForeground, Settings } from '../shared/types.js';
 import { api } from './api.js';
 import { terminalTheme, THEMES } from './themes.js';
@@ -327,15 +328,20 @@ export class TermPane {
     return 'idle';
   }
 
-  /** Short label: what a program set as title, the running command, or the folder. */
+  /** The command running now: the line you typed (shell integration), else the foreground program. */
+  runningCommand(): string | undefined {
+    if (this.current?.text) return this.current.text;
+    return isShell(this.fg) ? undefined : commandName(this.fg);
+  }
+
+  /** What the tab shows: the agent and its topic, the running command, or the folder and branch. */
+  describe(custom?: string): TabTitle {
+    return tabTitle({ custom, agent: this.agent, programTitle: this.title, command: this.runningCommand(), cwd: this.cwd, home: homeDir(), branch: this.git.branch });
+  }
+
+  /** Short label for notifications and the palette. */
   label(): string {
-    if (this.agent) return this.agent;
-    if (!isShell(this.fg)) {
-      const name = this.fg.trim().split(/\s+/)[0]?.split('/').pop();
-      if (name) return name;
-    }
-    if (this.cwd) return this.cwd === homeDir() ? '~' : this.cwd.split('/').pop() || '/';
-    return this.title || 'shell';
+    return this.describe().title;
   }
 
   busy(): boolean {

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { normalizeEnvs } from '../shared/envs.js';
+import { isSkillPack } from '../shared/tabs.js';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/types.js';
 
 /** Settings live in one JSON file you can edit by hand. Unknown or broken values fall back to defaults. */
@@ -20,6 +21,9 @@ export function mergeSettings(base: Settings, patch: Partial<Settings>): Setting
   if (!['viper', 'daylight', 'matrix'].includes(out.theme)) out.theme = base.theme;
   out.environments = normalizeEnvs({ ...base.environments, ...(patch.environments ?? {}) } as never);
   if (out.links !== 'browser' && out.links !== 'external') out.links = base.links;
+  if (typeof out.browserEnv !== 'boolean') out.browserEnv = base.browserEnv;
+  if (!Array.isArray(out.skillPacks)) out.skillPacks = base.skillPacks;
+  out.skillPacks = out.skillPacks.filter(isSkillPack);
   return out;
 }
 

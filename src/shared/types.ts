@@ -1,6 +1,7 @@
 /** Types shared by the main process, the preload bridge and the renderer. */
 
 import { DEFAULT_ENVS, type EnvSettings } from './envs.js';
+import { DEFAULT_SKILL_PACKS } from './tabs.js';
 
 export type ThemeName = 'viper' | 'daylight' | 'matrix';
 export type LinkTarget = 'browser' | 'external';
@@ -16,6 +17,10 @@ export interface Settings {
   shellIntegration: boolean;
   /** Where Cmd+click on a link opens. Shift+Cmd+click opens the other one. */
   links: LinkTarget;
+  /** Programs in ViperTerm that open a web page through $BROWSER (gh, vite, python) open it in the browser panel. */
+  browserEnv: boolean;
+  /** Agent skill packs ("owner/repo") that ViperTerm offers to install for Claude Code, Codex and Cursor. */
+  skillPacks: string[];
   /** Notify when a command that ran this long finishes in a tab you are not looking at. 0 turns it off. */
   notifyAfterSeconds: number;
   scrollback: number;
@@ -41,6 +46,8 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'viper',
   shellIntegration: true,
   links: 'browser',
+  browserEnv: true,
+  skillPacks: DEFAULT_SKILL_PACKS,
   notifyAfterSeconds: 15,
   scrollback: 10000,
   macOptionIsMeta: false,
@@ -143,6 +150,7 @@ export type MenuAction =
   | 'font-reset'
   | 'toggle-activity'
   | 'toggle-envs'
+  | 'new-agent'
   | `tab-${number}`;
 
 export interface ViperApi {
@@ -156,6 +164,10 @@ export interface ViperApi {
   ptyCreate(req: PtyCreate): Promise<{ ok: true; nonce: string } | { ok: false; error: string }>;
   gitInfo(cwd: string): Promise<GitInfo>;
   about(): Promise<{ version: string; arch: string; rosetta: boolean; electron: string }>;
+  /** Agent commands found on your PATH, e.g. ["claude", "codex"]. */
+  agentsInstalled(): Promise<string[]>;
+  /** Skill packs from the list that are not installed yet. */
+  skillsMissing(packs: string[]): Promise<string[]>;
   ptyWrite(id: string, data: string): void;
   ptyResize(id: string, cols: number, rows: number): void;
   ptyKill(id: string): void;
@@ -194,6 +206,8 @@ export interface ViperApi {
 export interface SmokeApi {
   smoke: boolean;
   smokeInbox: boolean;
+  /** VIPERTERM_DEMO: build a demo scene for screenshots instead of running the checks. */
+  smokeDemo: boolean;
   inboxLog(): Promise<InboxEvent[]>;
   smokeResult(r: unknown): void;
   smokeShot(name: string): Promise<void>;

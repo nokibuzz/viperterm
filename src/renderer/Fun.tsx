@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { quizRound, type Question } from '../shared/quiz.js';
+import { QUESTIONS, quizRound, TOPICS, type Question, type TopicId } from '../shared/quiz.js';
 import { newGame, step, turn, type Dir, type SnakeGame } from '../shared/snake.js';
 
 /** Canvas over the whole window that ignores the mouse, so the terminal keeps working underneath. */
@@ -79,14 +79,26 @@ export function MatrixRain() {
   return <canvas ref={ref} className="fx-canvas matrix" data-fx="matrix" />;
 }
 
-/** /quiz: five questions, keys 1–4, Esc to leave. */
-export function Quiz({ onClose }: { onClose: () => void }) {
-  const [round] = useState<Question[]>(() => quizRound(5));
+const ROUND = 5;
+
+/** /quiz: pick a topic (keys 1–9), then five interview-style questions (keys 1–4). Esc leaves. */
+export function Quiz({ topic: initial, onClose }: { topic?: TopicId; onClose: () => void }) {
+  const [topic, setTopic] = useState<TopicId | 'all' | undefined>(initial);
+  const [round, setRound] = useState<Question[]>(() => (initial ? quizRound(ROUND, initial) : []));
   const [i, setI] = useState(0);
   const [picked, setPicked] = useState<number>();
   const [score, setScore] = useState(0);
-  const done = i >= round.length;
+  const choosing = topic === undefined;
+  const done = !choosing && i >= round.length;
   const q = round[i];
+  const bestKey = `quiz-best-${topic ?? 'all'}`;
+  const start = (t: TopicId | 'all') => {
+    setTopic(t);
+    setRound(quizRound(ROUND, t === 'all' ? undefined : t));
+    setI(0);
+    setScore(0);
+    setPicked(undefined);
+  };
   const pick = (n: number) => {
     if (picked !== undefined || !q) return;
     setPicked(n);
@@ -97,30 +109,66 @@ export function Quiz({ onClose }: { onClose: () => void }) {
     setI((x) => x + 1);
   };
   useEffect(() => {
+    if (done && score > Number(localStorage.getItem(bestKey) ?? 0)) localStorage.setItem(bestKey, String(score));
+  }, [done, score, bestKey]);
+  useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      e.stopPropagation();
       if (e.key === 'Escape') return onClose();
-      if (done && e.key === 'Enter') return onClose();
+      if (choosing) {
+        const n = Number(e.key);
+        if (n === 1) start('all');
+        else if (n >= 2 && n <= TOPICS.length + 1) start(TOPICS[n - 2].id);
+        return;
+      }
+      if (done) {
+        if (e.key === 'Enter') start(topic);
+        else if (e.key.toLowerCase() === 't') setTopic(undefined);
+        return;
+      }
       if (/^[1-4]$/.test(e.key)) pick(Number(e.key) - 1);
       else if (e.key === 'Enter' && picked !== undefined) next();
-      e.stopPropagation();
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   });
+  const topicName = topic === 'all' ? 'Mixed' : TOPICS.find((t) => t.id === topic)?.name;
   return (
     <div className="overlay" onMouseDown={onClose}>
       <div className="fun-card quiz" onMouseDown={(e) => e.stopPropagation()} data-fun="quiz">
         <header>
-          <span>🐍 Quiz</span>
-          <span className="muted">{done ? 'done' : `${i + 1}/${round.length}`} · score {score}</span>
+          <span>🐍 Quiz{topicName ? ` · ${topicName}` : ''}</span>
+          {!choosing && (
+            <span className="muted">
+              {done ? 'done' : `${i + 1}/${round.length}`} · score {score}
+            </span>
+          )}
         </header>
-        {done ? (
+        {choosing ? (
+          <div className="quiz-topics" data-quiz="topics">
+            <p className="muted small">Interview-style questions. Pick a topic:</p>
+            <button onClick={() => start('all')}>
+              <kbd>1</kbd> Mixed <span className="muted small">every topic</span>
+            </button>
+            {TOPICS.map((t, n) => (
+              <button key={t.id} onClick={() => start(t.id)}>
+                <kbd>{n + 2}</kbd> {t.name}
+                <span className="muted small">{QUESTIONS.filter((x) => x.topic === t.id).length} questions · best {localStorage.getItem(`quiz-best-${t.id}`) ?? '–'}/{ROUND}</span>
+              </button>
+            ))}
+            <p className="muted small">From a shell: vt quiz java · vt quiz k8s · vt quiz react</p>
+          </div>
+        ) : done ? (
           <div className="quiz-done">
             <h2>
               {score}/{round.length}
             </h2>
             <p className="muted">{score === round.length ? 'Venomous. Every answer right.' : score >= 3 ? 'Sharp fangs.' : 'Shed your skin and try again.'}</p>
-            <button onClick={onClose}>Close (Enter)</button>
+            <p className="muted small">Best: {localStorage.getItem(bestKey) ?? score}/{ROUND}</p>
+            <div className="quiz-actions">
+              <button onClick={() => start(topic)}>Another round (Enter)</button>
+              <button onClick={() => setTopic(undefined)}>Topics (T)</button>
+            </div>
           </div>
         ) : (
           <>

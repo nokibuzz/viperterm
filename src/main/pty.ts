@@ -21,7 +21,7 @@ export class PtyManager {
   private ptys = new Map<string, Entry>();
   private poller?: NodeJS.Timeout;
 
-  constructor(private opts: { shell: () => string; integrationDir: string; integration: () => boolean; env: () => NodeJS.ProcessEnv; version: string }) {}
+  constructor(private opts: { shell: () => string; integrationDir: string; integration: () => boolean; env: () => NodeJS.ProcessEnv; extraEnv: () => Record<string, string>; version: string }) {}
 
   create(owner: WebContents, req: PtyCreate): { ok: true; nonce: string } | { ok: false; error: string } {
     const existing = this.ptys.get(req.id);
@@ -38,7 +38,7 @@ export class PtyManager {
         cols: Math.max(2, req.cols),
         rows: Math.max(2, req.rows),
         cwd,
-        env: { ...env, ...launch.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'ViperTerm', TERM_PROGRAM_VERSION: this.opts.version, VIPERTERM: '1', VIPERTERM_NONCE: nonce } as Record<string, string>,
+        env: { ...env, ...this.opts.extraEnv(), ...launch.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'ViperTerm', TERM_PROGRAM_VERSION: this.opts.version, VIPERTERM: '1', VIPERTERM_NONCE: nonce } as Record<string, string>,
       });
       const entry: Entry = { proc, owner, tty: (proc as unknown as { _pty?: string })._pty, buffer: '', nonce };
       this.ptys.set(req.id, entry);
