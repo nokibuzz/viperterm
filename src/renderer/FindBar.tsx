@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TermPane } from './terminals.js';
 
-const DECORATIONS = { matchBackground: '#e8c54766', activeMatchBackground: '#3ddc84aa', matchOverviewRuler: '#e8c547', activeMatchColorOverviewRuler: '#3ddc84' };
+const DECORATIONS = { matchBackground: '#3ddc8440', activeMatchBackground: '#3ddc84aa', matchOverviewRuler: '#3ddc84', activeMatchColorOverviewRuler: '#ff4d4d' };
 
 export function FindBar({ pane, onClose }: { pane: TermPane; onClose: () => void }) {
   const [q, setQ] = useState('');

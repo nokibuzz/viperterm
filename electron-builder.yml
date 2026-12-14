@@ -20,11 +20,15 @@ mac:
   # Ad-hoc signature: runs on Apple Silicon, but is not notarized (see README, "First start").
   identity: "-"
   hardenedRuntime: false
+  # node-pty ships one binary per architecture in its own folder; both folders are kept as they are.
+  x64ArchFiles: "Contents/Resources/app.asar.unpacked/node_modules/node-pty/prebuilds/darwin-*/*"
+  mergeASARs: true
+  # One universal app: native on Apple Silicon and on Intel, no choice to make when downloading.
   target:
     - target: dmg
-      arch: [arm64, x64]
+      arch: [universal]
     - target: zip
-      arch: [arm64, x64]
+      arch: [universal]
   extendInfo:
     NSDesktopFolderUsageDescription: A program you run in ViperTerm wants to read your Desktop folder.
     NSDocumentsFolderUsageDescription: A program you run in ViperTerm wants to read your Documents folder.

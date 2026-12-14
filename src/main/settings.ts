@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { normalizeEnvs } from '../shared/envs.js';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/types.js';
 
 /** Settings live in one JSON file you can edit by hand. Unknown or broken values fall back to defaults. */
@@ -16,7 +17,8 @@ export function readSettings(file: string): Settings {
 export function mergeSettings(base: Settings, patch: Partial<Settings>): Settings {
   const out: Settings = { ...base, ...patch, devInbox: { ...base.devInbox, ...(patch.devInbox ?? {}) } };
   if (typeof out.fontSize !== 'number' || out.fontSize < 6 || out.fontSize > 48) out.fontSize = base.fontSize;
-  if (out.theme !== 'viper' && out.theme !== 'daylight') out.theme = base.theme;
+  if (!['viper', 'daylight', 'matrix'].includes(out.theme)) out.theme = base.theme;
+  out.environments = normalizeEnvs({ ...base.environments, ...(patch.environments ?? {}) } as never);
   if (out.links !== 'browser' && out.links !== 'external') out.links = base.links;
   return out;
 }

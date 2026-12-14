@@ -4,48 +4,53 @@ import type { ThemeName } from '../shared/types.js';
 export interface Theme {
   terminal: ITheme;
   ui: Record<string, string>;
+  /** Color of the faint scale pattern behind everything. */
+  scale: string;
 }
 
-/** Original palettes. "viper": dark green-black. "daylight": warm light. */
+/**
+ * Original palettes. Green is the viper, red its venom, amber its eyes. "matrix" is green on black, for fun.
+ */
 export const THEMES: Record<ThemeName, Theme> = {
   viper: {
     terminal: {
-      background: '#0d1210',
+      background: '#0b100d',
       foreground: '#d5e4da',
       cursor: '#3ddc84',
-      cursorAccent: '#0d1210',
+      cursorAccent: '#0b100d',
       selectionBackground: '#2c5240',
-      black: '#1b2420',
-      red: '#ff6b6b',
+      black: '#18221d',
+      red: '#ff4d4d',
       green: '#3ddc84',
-      yellow: '#e8c547',
+      yellow: '#f0a43a',
       blue: '#5aa9ff',
       magenta: '#c792ea',
       cyan: '#4dd0c8',
       white: '#c9d6cd',
       brightBlack: '#5b6b62',
-      brightRed: '#ff8a8a',
+      brightRed: '#ff7a7a',
       brightGreen: '#6ff0a6',
-      brightYellow: '#ffd866',
+      brightYellow: '#ffc56b',
       brightBlue: '#82c0ff',
       brightMagenta: '#dcb0ff',
       brightCyan: '#7ae8e0',
       brightWhite: '#f2f7f3',
-      overviewRulerBorder: '#1c2622',
+      overviewRulerBorder: '#1a251f',
     },
-    ui: { '--bg': '#0d1210', '--chrome': '#0a0e0c', '--panel': '#111814', '--raised': '#17211c', '--border': '#1f2b25', '--text': '#d5e4da', '--muted': '#7d8f85', '--accent': '#3ddc84', '--accent-ink': '#06140c', '--warn': '#e8c547', '--bad': '#ff6b6b', '--info': '#5aa9ff' },
+    ui: { '--bg': '#0b100d', '--chrome': '#070b09', '--panel': '#0e1511', '--raised': '#152019', '--border': '#1d2a22', '--text': '#d5e4da', '--muted': '#7a8e82', '--accent': '#3ddc84', '--accent-deep': '#1f9d58', '--accent-ink': '#04120a', '--eye': '#f0a43a', '--bad': '#ff4d4d', '--info': '#5aa9ff' },
+    scale: '#3ddc84',
   },
   daylight: {
     terminal: {
-      background: '#f7f8f5',
-      foreground: '#24302a',
+      background: '#f6f8f4',
+      foreground: '#22302a',
       cursor: '#1f8f55',
-      cursorAccent: '#f7f8f5',
+      cursorAccent: '#f6f8f4',
       selectionBackground: '#cde6d6',
-      black: '#24302a',
-      red: '#c4352f',
+      black: '#22302a',
+      red: '#c62f2f',
       green: '#1f8f55',
-      yellow: '#9a7400',
+      yellow: '#a8620c',
       blue: '#1f62c4',
       magenta: '#8b3fb5',
       cyan: '#13827a',
@@ -53,18 +58,60 @@ export const THEMES: Record<ThemeName, Theme> = {
       brightBlack: '#6b776f',
       brightRed: '#e0473f',
       brightGreen: '#27a865',
-      brightYellow: '#b38900',
+      brightYellow: '#c27410',
       brightBlue: '#2f77e0',
       brightMagenta: '#a356cc',
       brightCyan: '#1a9c92',
       brightWhite: '#ffffff',
       overviewRulerBorder: '#e1e5df',
     },
-    ui: { '--bg': '#f7f8f5', '--chrome': '#eceee9', '--panel': '#f1f3ee', '--raised': '#ffffff', '--border': '#d9ddd5', '--text': '#24302a', '--muted': '#68746c', '--accent': '#1f8f55', '--accent-ink': '#ffffff', '--warn': '#9a7400', '--bad': '#c4352f', '--info': '#1f62c4' },
+    ui: { '--bg': '#f6f8f4', '--chrome': '#e9ede6', '--panel': '#eff2ec', '--raised': '#ffffff', '--border': '#d6dcd2', '--text': '#22302a', '--muted': '#66736b', '--accent': '#1f8f55', '--accent-deep': '#16703f', '--accent-ink': '#ffffff', '--eye': '#a8620c', '--bad': '#c62f2f', '--info': '#1f62c4' },
+    scale: '#1f8f55',
+  },
+  matrix: {
+    terminal: {
+      background: '#000000',
+      foreground: '#39ff6a',
+      cursor: '#39ff6a',
+      cursorAccent: '#000000',
+      selectionBackground: '#0f4d22',
+      black: '#000000',
+      red: '#ff4d4d',
+      green: '#39ff6a',
+      yellow: '#b6ff4d',
+      blue: '#2fd17a',
+      magenta: '#7dffb0',
+      cyan: '#4dffc3',
+      white: '#a8ffbf',
+      brightBlack: '#1f6b35',
+      brightRed: '#ff7a7a',
+      brightGreen: '#8affa6',
+      brightYellow: '#d4ff8a',
+      brightBlue: '#5cf0a0',
+      brightMagenta: '#a6ffcc',
+      brightCyan: '#8affe0',
+      brightWhite: '#e6ffec',
+      overviewRulerBorder: '#062b12',
+    },
+    ui: { '--bg': '#000000', '--chrome': '#000000', '--panel': '#020a04', '--raised': '#06170b', '--border': '#0b2f15', '--text': '#8affa6', '--muted': '#2fa356', '--accent': '#39ff6a', '--accent-deep': '#16a33f', '--accent-ink': '#000000', '--eye': '#b6ff4d', '--bad': '#ff4d4d', '--info': '#4dffc3' },
+    scale: '#39ff6a',
   },
 };
 
-export function applyUiTheme(name: ThemeName): void {
-  for (const [k, v] of Object.entries(THEMES[name].ui)) document.documentElement.style.setProperty(k, v);
-  document.documentElement.dataset.theme = name;
+/** The terminal theme; with background art on, the terminal is see-through so the scales show behind it. */
+export function terminalTheme(name: ThemeName, art: boolean): ITheme {
+  const t = THEMES[name].terminal;
+  return art ? { ...t, background: '#00000000' } : t;
+}
+
+const scales = (color: string, opacity: number) =>
+  `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='44' height='38'><path d='M0 19 Q11 0 22 19 Q33 0 44 19 M-22 38 Q-11 19 0 38 Q11 19 22 38 Q33 19 44 38 Q55 19 66 38' fill='none' stroke='${color}' stroke-opacity='${opacity}' stroke-width='1.2'/></svg>`)}")`;
+
+export function applyUiTheme(name: ThemeName, art = true): void {
+  const root = document.documentElement;
+  for (const [k, v] of Object.entries(THEMES[name].ui)) root.style.setProperty(k, v);
+  root.style.setProperty('--scales', scales(THEMES[name].scale, name === 'daylight' ? 0.09 : 0.06));
+  root.style.setProperty('--scales-strong', scales(THEMES[name].scale, name === 'daylight' ? 0.16 : 0.13));
+  root.dataset.theme = name;
+  root.dataset.art = art ? 'on' : 'off';
 }

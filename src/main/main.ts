@@ -1,9 +1,10 @@
 import { app, BrowserWindow, ipcMain, Menu, Notification, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { dedupeNewestFirst, parseHistory } from '../shared/osc.js';
-import type { Bounds, InboxEvent, InboxStatus, PtyCreate, SavedSession, Settings } from '../shared/types.js';
+import type { Bounds, GitInfo, InboxEvent, InboxStatus, PtyCreate, SavedSession, Settings } from '../shared/types.js';
 import { SideBrowser } from './browser.js';
 import { loginEnv, userShell } from './env.js';
 import { InboxProcess } from './inbox.js';
@@ -11,6 +12,7 @@ import { buildMenu } from './menu.js';
 import { PtyManager } from './pty.js';
 import { mergeSettings, readSettings, writeSettings } from './settings.js';
 import { installIntegration } from './shell.js';
+import { startSmokeServer } from './smoke.js';
 
 app.setName('ViperTerm');
 const SMOKE = process.env.VIPERTERM_SMOKE;
@@ -141,6 +143,8 @@ function registerIpc(): void {
     if (r.ok) ptyOwners.set(req.id, e.sender.id);
     return r;
   });
+  handle('git:info', (_e, cwd: string) => gitInfo(cwd));
+  handle('about', () => ({ version: app.getVersion(), arch: process.arch, rosetta: app.runningUnderARM64Translation, electron: process.versions.electron }));
   on('pty:write', (_e, id: string, data: string) => ptys.write(id, data));
   on('pty:resize', (_e, id: string, cols: number, rows: number) => ptys.resize(id, cols, rows));
   on('pty:kill', (_e, id: string) => {
@@ -204,7 +208,15 @@ function registerIpc(): void {
   on('browser:reload', (e) => browser(e)?.reload());
   on('browser:external', (e) => browser(e)?.openExternal());
 
-  // Smoke test: the renderer reports what it saw, then the app quits.
+  // Smoke test: screenshots on request, then the renderer reports what it saw and the app quits.
+  handle('smoke:shot', async (e, name: string) => {
+    if (!SMOKE) return;
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const img = await win?.webContents.capturePage();
+    if (img) writeFileSync(join(SMOKE, `${name.replace(/[^\w-]/g, '')}.png`), img.toPNG());
+  });
+  handle('smoke:browser', (e) => browsers.get(e.sender.id)?.state());
+  handle('smoke:server', () => smokePort);
   on('smoke:result', (_e, result: unknown) => {
     if (!SMOKE) return;
     writeFileSync(join(SMOKE, 'result.json'), JSON.stringify(result, null, 2));
@@ -216,12 +228,29 @@ function registerIpc(): void {
   });
 }
 
+/** Branch and changed-file count for a folder; empty when it is not a git repo. */
+function gitInfo(cwd: string): Promise<GitInfo> {
+  return new Promise((resolve) => {
+    if (!cwd || !existsSync(cwd)) return resolve({});
+    execFile('git', ['-C', cwd, 'status', '--porcelain=v1', '--branch', '--untracked-files=normal'], { env: env(), timeout: 4000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+      if (err) return resolve({});
+      const lines = stdout.split('\n').filter(Boolean);
+      const head = lines[0]?.startsWith('## ') ? lines.shift()!.slice(3) : '';
+      const branch = head.replace(/^No commits yet on /, '').split('...')[0].replace(/^HEAD \(no branch\)$/, 'detached');
+      execFile('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { timeout: 3000 }, (e2, root) => resolve({ branch: branch || undefined, dirty: lines.length, root: e2 ? undefined : root.trim() }));
+    });
+  });
+}
+
+let smokePort: number | undefined;
+
 function openSettings(): void {
   if (!existsSync(settingsFile())) writeSettings(settingsFile(), settings);
   void shell.openPath(settingsFile());
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  if (SMOKE) smokePort = await startSmokeServer();
   settings = readSettings(settingsFile());
   installIntegration(integrationDir());
   appHistory = readJson<string[]>(historyFile()) ?? [];

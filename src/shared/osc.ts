@@ -20,17 +20,31 @@ export function parseOsc133(data: string): { mark: 'A' | 'B' | 'C' | 'D'; exit?:
   return { mark, exit: Number.isFinite(exit) ? exit : undefined };
 }
 
-/** ViperTerm's own OSC 7701 `cmd;<base64 utf-8>`: the command line about to run. */
+const fromBase64 = (b64: string) => {
+  const bin = atob(b64);
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+};
+
+/**
+ * ViperTerm's own OSC 7701:
+ * - `cmd;<base64>`: the command line about to run (from the shell integration);
+ * - `vt;<nonce>;<base64 of args, one per line>`: the `vt` shell command. The nonce is a secret of this
+ *   shell, so a file you `cat` cannot trigger actions.
+ */
 export const VIPER_OSC = 7701;
-export function parseViperOsc(data: string): { cmd: string } | undefined {
-  if (!data.startsWith('cmd;')) return undefined;
+export type ViperOsc = { cmd: string } | { vt: string[]; nonce: string };
+export function parseViperOsc(data: string): ViperOsc | undefined {
   try {
-    const bin = atob(data.slice(4));
-    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-    return { cmd: new TextDecoder().decode(bytes).trim() };
+    if (data.startsWith('cmd;')) return { cmd: fromBase64(data.slice(4)).trim() };
+    if (data.startsWith('vt;')) {
+      const [, nonce, b64 = ''] = data.split(';');
+      const args = fromBase64(b64).split('\n').filter((a, i, all) => a !== '' || i < all.length - 1);
+      return { vt: args, nonce: nonce ?? '' };
+    }
   } catch {
     return undefined;
   }
+  return undefined;
 }
 
 /**

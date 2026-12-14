@@ -5,9 +5,9 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal, type IMarker } from '@xterm/xterm';
 import { agentOf, isShell, parseNotify, parseOsc133, parseOsc7, parseViperOsc, VIPER_OSC } from '../shared/osc.js';
-import type { PtyForeground, Settings } from '../shared/types.js';
+import type { GitInfo, PtyForeground, Settings } from '../shared/types.js';
 import { api } from './api.js';
-import { THEMES } from './themes.js';
+import { terminalTheme, THEMES } from './themes.js';
 
 export type PaneStatus = 'idle' | 'running' | 'working' | 'your-turn' | 'attention' | 'done' | 'failed' | 'exited';
 
@@ -24,6 +24,10 @@ export interface PaneHooks {
   isSeen(id: string): boolean;
   openLink(url: string, event: MouseEvent): void;
   onExit(id: string): void;
+  /** The `viperterm` / `vt` shell command (already checked against this shell's nonce). */
+  onVt(id: string, args: string[]): void;
+  /** A command finished (for the activity list and deploy links). */
+  onCommand(id: string, rec: CommandRecord): void;
   changed(): void;
 }
 
@@ -52,6 +56,9 @@ export class TermPane {
   lastOutput = 0;
   exited?: number;
   error?: string;
+  git: GitInfo = {};
+  private nonce?: string;
+  private gitTimer?: number;
   private pendingInput?: string;
   private pendingCmd?: string;
 
@@ -74,9 +81,9 @@ export class TermPane {
       macOptionClickForcesSelection: true,
       cursorBlink: true,
       cursorStyle: 'bar',
-      theme: THEMES[settings.theme].terminal,
+      theme: terminalTheme(settings.theme, settings.backgroundArt),
       overviewRuler: { width: 8 },
-      allowTransparency: false,
+      allowTransparency: true,
     });
     this.term.loadAddon(this.fit);
     this.term.loadAddon(this.search);
@@ -99,6 +106,7 @@ export class TermPane {
       const cwd = parseOsc7(data);
       if (cwd && cwd !== this.cwd) {
         this.cwd = cwd;
+        this.refreshGit();
         this.hooks.changed();
       }
       return true;
@@ -114,7 +122,11 @@ export class TermPane {
     });
     t.parser.registerOscHandler(VIPER_OSC, (data) => {
       const v = parseViperOsc(data);
-      if (v) this.pendingCmd = v.cmd;
+      if (v && 'cmd' in v) this.pendingCmd = v.cmd;
+      else if (v && 'vt' in v) {
+        if (this.nonce && v.nonce === this.nonce) this.hooks.onVt(this.id, v.vt);
+        else this.term.write('\r\n\x1b[31mviperterm: ignored a command without this shell\'s key\x1b[0m\r\n');
+      }
       return true;
     });
     for (const ident of [9, 777] as const) {
@@ -181,6 +193,8 @@ export class TermPane {
     rec.exit = exit;
     this.last = rec;
     this.decorate(rec);
+    this.hooks.onCommand(this.id, rec);
+    this.refreshGit();
     const seconds = (rec.end - rec.start) / 1000;
     const failed = exit !== undefined && exit !== 0;
     if (!this.hooks.isSeen(this.id)) {
@@ -197,6 +211,7 @@ export class TermPane {
     if (!rec.marker || rec.marker.isDisposed) return;
     const failed = rec.exit !== undefined && rec.exit !== 0;
     const color = failed ? THEMES.viper.terminal.red! : THEMES.viper.terminal.green!;
+    // (marks use the viper colors in every theme: green ok, red failed)
     const deco = this.term.registerDecoration({ marker: rec.marker, x: 0, width: 1, overviewRulerOptions: { color, position: 'left' } });
     deco?.onRender((el) => {
       el.classList.add('cmd-mark', failed ? 'fail' : 'ok');
@@ -247,7 +262,9 @@ export class TermPane {
       // keep the default size
     }
     const r = await api.ptyCreate({ id: this.id, cwd: this.cwd, cols: this.term.cols, rows: this.term.rows });
-    if (!r.ok) {
+    if (r.ok) {
+      this.nonce = r.nonce;
+    } else {
       this.error = r.error;
       this.term.write(`\r\n\x1b[31mCould not start the shell: ${r.error}\x1b[0m\r\n`);
       this.hooks.changed();
@@ -263,6 +280,20 @@ export class TermPane {
         }
       }, 2500);
     }
+  }
+
+  /** Branch and changes for the footer; at most every 1.5 s. */
+  refreshGit(): void {
+    if (this.gitTimer) return;
+    this.gitTimer = window.setTimeout(async () => {
+      this.gitTimer = undefined;
+      if (!this.cwd) return;
+      const g = await api.gitInfo(this.cwd);
+      if (JSON.stringify(g) !== JSON.stringify(this.git)) {
+        this.git = g;
+        this.hooks.changed();
+      }
+    }, 300);
   }
 
   write(data: string): void {
@@ -326,7 +357,7 @@ export class TermPane {
     o.fontSize = s.fontSize;
     o.lineHeight = s.lineHeight;
     o.macOptionIsMeta = s.macOptionIsMeta;
-    o.theme = THEMES[s.theme].terminal;
+    o.theme = terminalTheme(s.theme, s.backgroundArt);
     this.queueFit();
   }
 

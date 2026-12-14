@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { WebContents } from 'electron';
@@ -11,6 +12,7 @@ interface Entry {
   owner: WebContents;
   tty?: string;
   buffer: string;
+  nonce: string;
   timer?: NodeJS.Timeout;
 }
 
@@ -21,8 +23,11 @@ export class PtyManager {
 
   constructor(private opts: { shell: () => string; integrationDir: string; integration: () => boolean; env: () => NodeJS.ProcessEnv; version: string }) {}
 
-  create(owner: WebContents, req: PtyCreate): { ok: true } | { ok: false; error: string } {
-    if (this.ptys.has(req.id)) return { ok: true };
+  create(owner: WebContents, req: PtyCreate): { ok: true; nonce: string } | { ok: false; error: string } {
+    const existing = this.ptys.get(req.id);
+    if (existing) return { ok: true, nonce: existing.nonce };
+    // A secret per shell: the `vt` command sends it, so output from a file you `cat` cannot trigger actions.
+    const nonce = randomBytes(12).toString('hex');
     const env = this.opts.env();
     const shell = this.opts.shell();
     const launch = shellLaunch(shell, this.opts.integrationDir, this.opts.integration(), env);
@@ -33,9 +38,9 @@ export class PtyManager {
         cols: Math.max(2, req.cols),
         rows: Math.max(2, req.rows),
         cwd,
-        env: { ...env, ...launch.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'ViperTerm', TERM_PROGRAM_VERSION: this.opts.version, VIPERTERM: '1' } as Record<string, string>,
+        env: { ...env, ...launch.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'ViperTerm', TERM_PROGRAM_VERSION: this.opts.version, VIPERTERM: '1', VIPERTERM_NONCE: nonce } as Record<string, string>,
       });
-      const entry: Entry = { proc, owner, tty: (proc as unknown as { _pty?: string })._pty, buffer: '' };
+      const entry: Entry = { proc, owner, tty: (proc as unknown as { _pty?: string })._pty, buffer: '', nonce };
       this.ptys.set(req.id, entry);
       proc.onData((data) => {
         entry.buffer += data;
@@ -48,7 +53,7 @@ export class PtyManager {
         if (!owner.isDestroyed()) owner.send('pty:exit', req.id, exitCode);
       });
       this.startPolling();
-      return { ok: true };
+      return { ok: true, nonce };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }

@@ -50,6 +50,18 @@ __vt_preexec() {
 # First in the list, so the exit code is read before other hooks (prompt themes) run.
 precmd_functions=(__vt_precmd \${precmd_functions[@]})
 preexec_functions+=(__vt_preexec)
+viperterm() {
+  if [[ $# -eq 0 || "$1" == help || "$1" == -h || "$1" == --help ]]; then
+    builtin print -r -- "viperterm open <url>                      open a page in the browser panel
+viperterm env <env> [component] [link]    open an environment link (Argo CD, logs, the app)
+viperterm notify <text>                   desktop notification
+viperterm snow | matrix | quiz | snake    for fun
+(vt is a short name, unless you already have a vt command)"
+    return 0
+  fi
+  builtin printf '\\e]7701;vt;%s;%s\\a' "$VIPERTERM_NONCE" "$(builtin printf '%s\\n' "$@" | base64 | tr -d '\\n')"
+}
+(( $+functions[vt] || $+aliases[vt] || $+commands[vt] )) || vt() { viperterm "$@"; }
 `;
 
 export const BASH_RC = `# ViperTerm shell integration (bash). Loads your profile like a login shell; your files are never changed.
@@ -83,6 +95,18 @@ __vt_preexec() {
 }
 trap '__vt_preexec' DEBUG
 PROMPT_COMMAND="__vt_prompt_start; \${PROMPT_COMMAND:+$PROMPT_COMMAND; }__vt_prompt_end"
+viperterm() {
+  if [ $# -eq 0 ] || [ "$1" = help ] || [ "$1" = -h ] || [ "$1" = --help ]; then
+    printf '%s\\n' "viperterm open <url>                      open a page in the browser panel
+viperterm env <env> [component] [link]    open an environment link (Argo CD, logs, the app)
+viperterm notify <text>                   desktop notification
+viperterm snow | matrix | quiz | snake    for fun
+(vt is a short name, unless you already have a vt command)"
+    return 0
+  fi
+  printf '\\e]7701;vt;%s;%s\\a' "$VIPERTERM_NONCE" "$(printf '%s\\n' "$@" | base64 | tr -d '\\n')"
+}
+type vt >/dev/null 2>&1 || vt() { viperterm "$@"; }
 `;
 
 export interface ShellLaunch {

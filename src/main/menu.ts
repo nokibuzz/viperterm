@@ -56,6 +56,8 @@ export function buildMenu(opts: { newWindow: () => void; openSettings: () => voi
         item('Command Palette…', 'CmdOrCtrl+Shift+P', 'palette'),
         item('Inbox', 'CmdOrCtrl+I', 'toggle-inbox'),
         item('Browser', 'CmdOrCtrl+B', 'toggle-browser'),
+        item('Activity', 'CmdOrCtrl+Shift+A', 'toggle-activity'),
+        item('Environment Links', 'CmdOrCtrl+E', 'toggle-envs'),
         { type: 'separator' },
         item('Previous Command', 'CmdOrCtrl+Up', 'prompt-prev'),
         item('Next Command', 'CmdOrCtrl+Down', 'prompt-next'),

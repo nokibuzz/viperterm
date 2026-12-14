@@ -7,10 +7,13 @@ REPO="nokibuzz/viperterm"
 arch="x64"
 if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = "1" ]; then arch="arm64"; fi
 
-echo "Looking for the latest ViperTerm ($arch)…"
-url="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | grep -o "https://[^\"]*/ViperTerm-[^\"]*-$arch\.zip" | head -1 || true)"
+echo "Looking for the latest ViperTerm (this Mac: $arch)…"
+assets="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | grep -o "https://[^\"]*/ViperTerm-[^\"]*\.zip" || true)"
+# The universal build runs natively on Apple Silicon and Intel; older releases had one zip per architecture.
+url="$(printf '%s\n' "$assets" | grep -- '-universal\.zip' | head -1 || true)"
+[ -n "$url" ] || url="$(printf '%s\n' "$assets" | grep -- "-$arch\.zip" | head -1 || true)"
 if [ -z "$url" ]; then
-  echo "No $arch build found in the latest release: https://github.com/$REPO/releases" >&2
+  echo "No build for this Mac found in the latest release: https://github.com/$REPO/releases" >&2
   exit 1
 fi
 

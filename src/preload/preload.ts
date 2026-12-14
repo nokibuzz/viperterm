@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { ViperApi } from '../shared/types.js';
+import type { SmokeApi, ViperApi } from '../shared/types.js';
 
 /** The only bridge between the page and Node: named calls, no raw ipcRenderer. */
 const listen =
@@ -10,7 +10,7 @@ const listen =
     return () => ipcRenderer.removeListener(channel, fn);
   };
 
-const api: ViperApi & { inboxLog(): Promise<unknown[]>; smokeResult(r: unknown): void; smoke: boolean; smokeInbox: boolean } = {
+const api: ViperApi & SmokeApi = {
   platform: process.platform,
   home: process.env.HOME ?? '',
   smoke: process.env.VIPERTERM_SMOKE !== undefined,
@@ -21,6 +21,8 @@ const api: ViperApi & { inboxLog(): Promise<unknown[]>; smokeResult(r: unknown):
   onSettings: listen('settings'),
 
   ptyCreate: (req) => ipcRenderer.invoke('pty:create', req),
+  gitInfo: (cwd) => ipcRenderer.invoke('git:info', cwd),
+  about: () => ipcRenderer.invoke('about'),
   ptyWrite: (id, data) => ipcRenderer.send('pty:write', id, data),
   ptyResize: (id, cols, rows) => ipcRenderer.send('pty:resize', id, cols, rows),
   ptyKill: (id) => ipcRenderer.send('pty:kill', id),
@@ -56,6 +58,9 @@ const api: ViperApi & { inboxLog(): Promise<unknown[]>; smokeResult(r: unknown):
   onBrowserState: listen('browser:state'),
 
   smokeResult: (r) => ipcRenderer.send('smoke:result', r),
+  smokeShot: (name) => ipcRenderer.invoke('smoke:shot', name),
+  smokeBrowser: () => ipcRenderer.invoke('smoke:browser'),
+  smokeServer: () => ipcRenderer.invoke('smoke:server'),
 };
 
 contextBridge.exposeInMainWorld('viper', api);

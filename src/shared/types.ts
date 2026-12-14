@@ -1,6 +1,8 @@
 /** Types shared by the main process, the preload bridge and the renderer. */
 
-export type ThemeName = 'viper' | 'daylight';
+import { DEFAULT_ENVS, type EnvSettings } from './envs.js';
+
+export type ThemeName = 'viper' | 'daylight' | 'matrix';
 export type LinkTarget = 'browser' | 'external';
 
 export interface Settings {
@@ -21,6 +23,10 @@ export interface Settings {
   macOptionIsMeta: boolean;
   /** Reopen your tabs, splits and folders on start. */
   restoreSession: boolean;
+  /** Faint viper scales and silhouette behind the terminal. */
+  backgroundArt: boolean;
+  /** Environment links: open Argo CD, logs or the app for an environment and component (see README). */
+  environments: EnvSettings;
   devInbox: {
     enabled: boolean;
     /** How to run Dev Inbox, e.g. "dev-inbox" or "node /path/to/dev-inbox/dist/cli.js". Default: found on PATH. */
@@ -39,8 +45,17 @@ export const DEFAULT_SETTINGS: Settings = {
   scrollback: 10000,
   macOptionIsMeta: false,
   restoreSession: true,
+  backgroundArt: true,
+  environments: DEFAULT_ENVS,
   devInbox: { enabled: true },
 };
+
+export interface GitInfo {
+  root?: string;
+  branch?: string;
+  /** Changed files (staged, unstaged and untracked). */
+  dirty?: number;
+}
 
 export interface PtyCreate {
   id: string;
@@ -126,6 +141,8 @@ export type MenuAction =
   | 'font-bigger'
   | 'font-smaller'
   | 'font-reset'
+  | 'toggle-activity'
+  | 'toggle-envs'
   | `tab-${number}`;
 
 export interface ViperApi {
@@ -136,7 +153,9 @@ export interface ViperApi {
   openSettingsFile(): void;
   onSettings(cb: (s: Settings) => void): () => void;
 
-  ptyCreate(req: PtyCreate): Promise<{ ok: true } | { ok: false; error: string }>;
+  ptyCreate(req: PtyCreate): Promise<{ ok: true; nonce: string } | { ok: false; error: string }>;
+  gitInfo(cwd: string): Promise<GitInfo>;
+  about(): Promise<{ version: string; arch: string; rosetta: boolean; electron: string }>;
   ptyWrite(id: string, data: string): void;
   ptyResize(id: string, cols: number, rows: number): void;
   ptyKill(id: string): void;
@@ -169,4 +188,15 @@ export interface ViperApi {
   browserReload(): void;
   browserOpenExternal(): void;
   onBrowserState(cb: (s: BrowserState) => void): () => void;
+}
+
+/** Test-only calls, active when VIPERTERM_SMOKE is set. */
+export interface SmokeApi {
+  smoke: boolean;
+  smokeInbox: boolean;
+  inboxLog(): Promise<InboxEvent[]>;
+  smokeResult(r: unknown): void;
+  smokeShot(name: string): Promise<void>;
+  smokeBrowser(): Promise<BrowserState | undefined>;
+  smokeServer(): Promise<number | undefined>;
 }

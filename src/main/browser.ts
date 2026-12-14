@@ -1,4 +1,5 @@
 import { BrowserWindow, shell, WebContentsView } from 'electron';
+import { onRedirect, onSettled, startAuthReturn, type AuthReturnState } from '../shared/authReturn.js';
 import type { Bounds, BrowserState } from '../shared/types.js';
 
 const PARTITION = 'persist:viperterm-browser';
@@ -11,6 +12,8 @@ const isWeb = (url: string) => /^https?:\/\//i.test(url);
 export class SideBrowser {
   private view?: WebContentsView;
   private visible = false;
+  private auth?: AuthReturnState;
+  private settleTimer?: NodeJS.Timeout;
 
   constructor(private win: BrowserWindow) {}
 
@@ -24,6 +27,20 @@ export class SideBrowser {
       this.win.webContents.send('browser:state', state);
     };
     for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated'] as const) wc.on(ev as 'did-start-loading', send);
+    // After a sign-in, come back to the page you asked for (once), when the flow ends somewhere else.
+    const settle = () => {
+      clearTimeout(this.settleTimer);
+      this.settleTimer = setTimeout(() => {
+        const r = onSettled(this.auth, wc.getURL(), Date.now());
+        this.auth = r.state;
+        if (r.reload) void wc.loadURL(r.reload).catch(() => {});
+      }, 900);
+    };
+    wc.on('did-redirect-navigation', (_e, url) => {
+      this.auth = onRedirect(this.auth, url);
+    });
+    wc.on('did-navigate', settle);
+    wc.on('did-stop-loading', settle);
     wc.on('will-navigate', (e, url) => {
       if (!isWeb(url)) e.preventDefault();
     });
@@ -55,7 +72,13 @@ export class SideBrowser {
 
   navigate(url: string): void {
     if (!isWeb(url)) return;
+    this.auth = startAuthReturn(url, Date.now());
     void this.ensure().webContents.loadURL(url).catch(() => {});
+  }
+
+  state(): BrowserState | undefined {
+    const wc = this.view?.webContents;
+    return wc && { url: wc.getURL(), title: wc.getTitle(), loading: wc.isLoading(), canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward() };
   }
 
   back(): void {
@@ -76,6 +99,7 @@ export class SideBrowser {
   }
 
   destroy(): void {
+    clearTimeout(this.settleTimer);
     this.hide();
     this.view?.webContents.close();
     this.view = undefined;

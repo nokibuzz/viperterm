@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { IMarker } from '@xterm/xterm';
+import { guessComponent, isDeployCommand, linksFor, parseDeploy, type ResolvedLink } from '../shared/envs.js';
 import { mapPanes, neighbor, paneIds, removePane, setRatio, splitPane } from '../shared/layout.js';
-import { agentMatchesTool } from '../shared/osc.js';
+import { agentMatchesTool, normalizeUrl } from '../shared/osc.js';
 import type { BrowserState, InboxStatus, LayoutNode, MenuAction, SavedSession, Settings, ThemeName } from '../shared/types.js';
 import { api } from './api.js';
 import { FindBar } from './FindBar.js';
+import { MatrixRain, Quiz, Snow, SnakeMini, TypeSprint } from './Fun.js';
+import { runSmoke } from './smoke.js';
 import { applyEvent, emptyInbox, needsYou, type InboxCard, type InboxSession, type InboxState } from './inbox.js';
 import { LayoutView } from './LayoutView.js';
 import { Palette, type PaletteItem } from './Palette.js';
-import { SidePanel, type SideView } from './SidePanel.js';
-import { settingsRef, Terminals, type PaneStatus, type TermPane } from './terminals.js';
+import { SidePanel, type ActivityEntry, type SideView } from './SidePanel.js';
+import snakeLogo from './assets/snake.png';
+import { settingsRef, Terminals, type CommandRecord, type PaneStatus, type TermPane } from './terminals.js';
 import { applyUiTheme } from './themes.js';
 
 interface Tab {
@@ -40,6 +45,13 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   const [inboxCommand, setInboxCommand] = useState<string>();
   const [browser, setBrowser] = useState<BrowserState>({ url: '', title: '', loading: false, canGoBack: false, canGoForward: false });
   const [focused, setFocused] = useState(document.hasFocus());
+  const [activity, setActivity] = useState<ActivityEntry[]>([]);
+  const markers = useRef(new Map<string, IMarker>());
+  const [fx, setFx] = useState<{ snow?: boolean; matrix?: boolean }>({});
+  const [game, setGame] = useState<'quiz' | 'snake' | 'sprint' | 'about'>();
+  const [about, setAbout] = useState<{ version: string; arch: string; rosetta: boolean; electron: string }>();
+  const [deployOffer, setDeployOffer] = useState<{ cmd: string; env?: string; component?: string; links: ResolvedLink[] }>();
+  const [recentDirs, setRecentDirs] = useState<string[]>(() => JSON.parse(localStorage.getItem('recentDirs') ?? '[]') as string[]);
   const [, tick] = useState(0);
 
   const tabsRef = useRef(tabs);
@@ -53,6 +65,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
 
   const openLinkRef = useRef<(url: string, external: boolean) => void>(() => {});
   const closePaneRef = useRef<(id: string, kill: boolean) => void>(() => {});
+  const vtRef = useRef<(id: string, args: string[]) => void>(() => {});
+  const commandRef = useRef<(id: string, rec: CommandRecord) => void>(() => {});
 
   const terminals = useMemo(
     () =>
@@ -66,6 +80,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           openLinkRef.current(url, event.shiftKey);
         },
         onExit: (id) => closePaneRef.current(id, false),
+        onVt: (id, args) => vtRef.current(id, args),
+        onCommand: (id, rec) => commandRef.current(id, rec),
       }),
     [],
   );
@@ -160,11 +176,94 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     return `${s.tool} in ${s.where} is not in a ViperTerm tab.`;
   }, [terminals, focusPane]);
 
+  // ---- environment links ----
+  const envs = settings.environments;
+  const guessFor = (p?: TermPane) => guessComponent(envs, [p?.git.root, p?.cwd]);
+  const openEnvLink = useCallback((l: ResolvedLink) => {
+    localStorage.setItem('env', l.env);
+    setSide('browser');
+    api.browserNavigate(l.url);
+  }, []);
+  const insertEnvExample = () =>
+    saveSettings({
+      environments: {
+        ...envs,
+        list: [{ name: 'dev' }, { name: 'staging' }, { name: 'prod' }],
+        components: [{ name: 'payments-api' }, { name: 'web-app' }],
+        links: [
+          { name: 'Argo CD', url: 'https://argocd.example.com/applications/{component}-{env}' },
+          { name: 'Logs', url: 'https://grafana.example.com/explore?var-app={component}&var-env={env}' },
+          { name: 'App', url: 'https://{component}.{env}.example.com/health' },
+        ],
+      },
+    });
+
+  /** Text shown in a pane, not sent to the shell. */
+  const say = (id: string, text: string, bad = false) => terminals.get(id)?.term.write(`\r\n\x1b[${bad ? '31' : '32'}m${text}\x1b[0m\r\n`);
+
+  // ---- the `viperterm` / `vt` shell command ----
+  vtRef.current = (id, args) => {
+    const [cmd, ...rest] = args;
+    const pane = terminals.get(id);
+    switch (cmd) {
+      case 'open': {
+        if (!rest[0]) return say(id, 'usage: vt open <url>', true);
+        const url = /^https?:\/\//i.test(rest[0]) ? rest[0] : normalizeUrl(rest[0]);
+        setSide('browser');
+        return api.browserNavigate(url);
+      }
+      case 'env': {
+        const [envName, comp, linkName] = rest;
+        if (!envName) return say(id, `usage: vt env <env> [component] [link] · environments: ${envs.list.map((e) => e.name).join(', ') || 'none (add them in settings)'}`, true);
+        const component = comp ?? guessFor(pane);
+        const links = linksFor(envs, envName, component);
+        const pick = linkName ? links.find((l) => l.name.toLowerCase() === linkName.toLowerCase()) : links[0];
+        if (!pick) return say(id, `viperterm: no link for ${envName}${component ? ` · ${component}` : ''}${linkName ? ` · ${linkName}` : ''}. Check "environments" in settings.`, true);
+        say(id, `→ ${pick.name}: ${pick.url}`);
+        return openEnvLink(pick);
+      }
+      case 'notify':
+        return api.notify('ViperTerm', rest.join(' ') || 'Done', id);
+      case 'snow':
+      case 'matrix':
+        return setFx((f) => ({ ...f, [cmd]: !f[cmd] }));
+      case 'quiz':
+      case 'snake':
+      case 'sprint':
+        return setGame(cmd);
+      default:
+        return say(id, `viperterm: unknown command "${cmd ?? ''}". Try: vt help`, true);
+    }
+  };
+
+  // ---- finished commands: activity list and deploy links ----
+  commandRef.current = (id, rec) => {
+    const key = `${id}-${rec.start}`;
+    const pane = terminals.get(id);
+    if (rec.marker) markers.current.set(key, rec.marker);
+    setActivity((a) => [{ key, paneId: id, text: rec.text, cwd: pane?.cwd, start: rec.start, end: rec.end ?? Date.now(), exit: rec.exit }, ...a].slice(0, 500));
+    const text = rec.text ?? '';
+    const ok = rec.exit === undefined || rec.exit === 0;
+    if (!ok || !text || envs.afterDeploy === 'off' || !envs.links.length || !isDeployCommand(envs, text)) return;
+    const named = parseDeploy(envs, text);
+    const env = named.env ?? localStorage.getItem('env') ?? undefined;
+    const component = named.component ?? guessFor(pane);
+    const links = env ? linksFor(envs, env, component) : [];
+    if (envs.afterDeploy === 'open' && links[0]) return openEnvLink(links[0]);
+    setDeployOffer({ cmd: text, env, component, links });
+  };
+
+  const showCommand = (e: ActivityEntry) => {
+    if (!focusPane(e.paneId)) return;
+    const m = markers.current.get(e.key);
+    if (m && !m.isDisposed) terminals.get(e.paneId)?.term.scrollToLine(m.line);
+  };
+
   // ---- settings ----
   const saveSettings = useCallback((patch: Partial<Settings>) => void api.saveSettings(patch), []);
   useEffect(() => api.onSettings((s) => setSettings(s)), []);
   useEffect(() => {
-    applyUiTheme(settings.theme);
+    applyUiTheme(settings.theme, settings.backgroundArt);
     for (const p of terminals.all()) p.applySettings(settings);
   }, [settings, terminals]);
 
@@ -208,11 +307,11 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
 
   // ---- focus the active pane, clear its badges ----
   useEffect(() => {
-    if (!activePane || palette || findFor) return;
+    if (!activePane || palette || findFor || game) return;
     activePane.seen();
     const h = setTimeout(() => activePane.focus(), 0);
     return () => clearTimeout(h);
-  }, [activePane, palette, findFor, side]);
+  }, [activePane, palette, findFor, side, game]);
 
   useEffect(() => {
     const on = () => setFocused(true);
@@ -234,7 +333,25 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     return () => clearInterval(h);
   }, []);
 
+  // Folders you worked in, newest first, for "Open folder" in the palette.
+  useEffect(() => {
+    const cwds = terminals.all().map((p) => p.cwd).filter((c): c is string => !!c && c !== api.home);
+    if (!cwds.length) return;
+    setRecentDirs((cur) => {
+      const next = [...new Set([...cwds, ...cur])].slice(0, 20);
+      if (next.join('\n') === cur.join('\n')) return cur;
+      localStorage.setItem('recentDirs', JSON.stringify(next));
+      return next;
+    });
+  }, [terminals, terminals.version]);
+
   useEffect(() => localStorage.setItem('side', side ?? ''), [side]);
+  // The deploy offer goes away by itself after two minutes.
+  useEffect(() => {
+    if (!deployOffer) return;
+    const h = setTimeout(() => setDeployOffer(undefined), 120_000);
+    return () => clearTimeout(h);
+  }, [deployOffer]);
   useEffect(() => localStorage.setItem('sideWidth', String(sideWidth)), [sideWidth]);
 
   // ---- Dev Inbox ----
@@ -310,6 +427,10 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         return toggleSide('inbox');
       case 'toggle-browser':
         return toggleSide('browser');
+      case 'toggle-activity':
+        return toggleSide('activity');
+      case 'toggle-envs':
+        return toggleSide('envs');
       case 'find':
         return setFindFor(t?.active);
       case 'clear':
@@ -335,6 +456,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     { id: 'split-down', label: 'Split down', hint: '⇧⌘D', run: () => split('column') },
     { id: 'inbox', label: 'Toggle inbox panel', hint: '⌘I', run: () => toggleSide('inbox') },
     { id: 'browser', label: 'Toggle browser panel', hint: '⌘B', run: () => toggleSide('browser') },
+    { id: 'activity', label: 'Toggle activity (every command, every tab)', hint: '⇧⌘A', run: () => toggleSide('activity') },
+    { id: 'envs', label: 'Toggle environment links', hint: '⌘E', run: () => toggleSide('envs') },
     { id: 'history', label: 'Search history', hint: '⌘R', run: openHistory },
     { id: 'find', label: 'Find in terminal', hint: '⌘F', run: () => setFindFor(activeTabObj?.active) },
     { id: 'clear', label: 'Clear terminal', hint: '⌘K', run: () => activePane?.term.clear() },
@@ -342,12 +465,23 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     { id: 'di-wizard', label: 'Dev Inbox: setup wizard', hint: 'GitLab, Jira, alerts', run: () => runInTab(`${inboxCommand ?? 'dev-inbox'} wizard`) },
     { id: 'di-doctor', label: 'Dev Inbox: doctor', run: () => runInTab(`${inboxCommand ?? 'dev-inbox'} doctor`) },
     { id: 'di-restart', label: 'Dev Inbox: restart the event stream', run: () => api.inboxRestart() },
-    ...(['viper', 'daylight'] as ThemeName[]).map((th) => ({ id: `theme-${th}`, label: `Theme: ${th}`, hint: settings.theme === th ? 'current' : '', run: () => saveSettings({ theme: th }) })),
+    { id: 'art', label: `Viper background art: ${settings.backgroundArt ? 'on → turn off' : 'off → turn on'}`, run: () => saveSettings({ backgroundArt: !settings.backgroundArt }) },
+    ...(['viper', 'daylight', 'matrix'] as ThemeName[]).map((th) => ({ id: `theme-${th}`, label: `Theme: ${th}`, hint: settings.theme === th ? 'current' : '', run: () => saveSettings({ theme: th }) })),
     { id: 'links', label: `Links open in: ${settings.links === 'browser' ? 'browser panel → switch to default browser' : 'default browser → switch to browser panel'}`, run: () => saveSettings({ links: settings.links === 'browser' ? 'external' : 'browser' }) },
     { id: 'option-meta', label: `Option as Meta: ${settings.macOptionIsMeta ? 'on → turn off' : 'off → turn on'}`, run: () => saveSettings({ macOptionIsMeta: !settings.macOptionIsMeta }) },
     { id: 'font-bigger', label: 'Bigger text', hint: '⌘=', run: () => fontSize(1) },
     { id: 'font-smaller', label: 'Smaller text', hint: '⌘-', run: () => fontSize(-1) },
     { id: 'settings', label: 'Open settings file', hint: '⌘,', run: () => api.openSettingsFile() },
+    { id: 'snow', label: '/snow', hint: fx.snow ? 'stop the snow' : 'let it snow', run: () => setFx((f) => ({ ...f, snow: !f.snow })) },
+    { id: 'matrix', label: '/matrix', hint: fx.matrix ? 'stop the rain' : 'green rain', run: () => setFx((f) => ({ ...f, matrix: !f.matrix })) },
+    { id: 'quiz', label: '/quiz', hint: '5 developer questions', run: () => setGame('quiz') },
+    { id: 'snake', label: '/snake', hint: 'the viper mini game', run: () => setGame('snake') },
+    { id: 'sprint', label: '/sprint', hint: 'type a command fast', run: () => setGame('sprint') },
+    { id: 'about', label: 'About ViperTerm', hint: 'version, Apple Silicon or Intel', run: () => void api.about().then((a) => { setAbout(a); setGame('about'); }) },
+    ...(envs.list.length
+      ? linksFor(envs, localStorage.getItem('env') ?? envs.list[0].name, guessFor(activePane)).map((l) => ({ id: `env-${l.name}`, label: `Open ${l.name} · ${l.env}${l.component ? ` · ${l.component}` : ''}`, hint: 'environment link', run: () => openEnvLink(l) }))
+      : []),
+    ...recentDirs.map((d) => ({ id: `dir-${d}`, label: `Open folder: ${d.replace(api.home, '~')}`, hint: 'new tab', run: () => newTab({ cwd: d }) })),
     ...tabs.map((t, i) => ({ id: `go-${t.id}`, label: `Go to tab ${i + 1}: ${terminals.get(t.active)?.label() ?? ''}`, run: () => setActiveTab(i) })),
   ];
   const historyItems: PaletteItem[] = history.map((cmd, i) => ({
@@ -362,37 +496,18 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     },
   }));
 
-  // ---- smoke test (VIPERTERM_SMOKE): type a command, wait for its exit mark, report ----
+  // ---- smoke test (VIPERTERM_SMOKE): a scripted run through the app, see smoke.ts ----
+  const smokeCtx = useRef({ terminals, inboxRef, actions, setSide, setFx, setGame, saveSettings, getActivity: () => activity, getDeployOffer: () => deployOffer, getTabs: () => tabsRef.current });
+  smokeCtx.current = { terminals, inboxRef, actions, setSide, setFx, setGame, saveSettings, getActivity: () => activity, getDeployOffer: () => deployOffer, getTabs: () => tabsRef.current };
   useEffect(() => {
-    if (!api.smoke) return;
-    const started = Date.now();
-    let typed = false;
-    const h = setInterval(() => {
-      const p = terminals.all()[0];
-      if (!p) return;
-      if (!typed && p.prompts.length) {
-        typed = true;
-        api.ptyWrite(p.id, 'echo vt-smoke-$((40+2))\r');
-        setSide('inbox');
-      }
-      const lines: string[] = [];
-      const buf = p.term.buffer.active;
-      for (let i = 0; i < buf.length; i++) lines.push(buf.getLine(i)?.translateToString(true) ?? '');
-      const text = lines.join('\n');
-      const inboxReady = !api.smokeInbox || inboxRef.current.cards.size > 0;
-      const done = p.last?.exit !== undefined && text.includes('vt-smoke-42') && p.fg && inboxReady;
-      if (done || Date.now() - started > 20000) {
-        clearInterval(h);
-        api.smokeResult({ ok: !!done, integration: p.integration, prompts: p.prompts.length, last: p.last && { text: p.last.text, exit: p.last.exit }, cwd: p.cwd, fg: p.fg, label: p.label(), sawOutput: text.includes('vt-smoke-42'), error: p.error, inbox: { cards: inboxRef.current.cards.size, sessions: inboxRef.current.sessions.size }, tail: text.trim().split('\n').slice(-6) });
-      }
-    }, 300);
-    return () => clearInterval(h);
-  }, [terminals]);
+    if (api.smoke) void runSmoke(() => smokeCtx.current);
+  }, []);
 
   const sideOpen = !!side;
   return (
     <div className={`app ${sideOpen ? 'with-side' : ''}`}>
       <div className="titlebar">
+        <img className="logo" src={snakeLogo} alt="" draggable={false} />
         <div className="tabs">
           {tabs.map((t, i) => {
             const panes = paneIds(t.layout).map((id) => terminals.get(id)).filter(Boolean) as TermPane[];
@@ -465,11 +580,61 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
             openCard={openCard}
             focusSession={focusSession}
             browser={browser}
-            browserCovered={!!palette}
+            browserCovered={!!palette || !!game}
+            activity={activity}
+            showCommand={showCommand}
+            envs={envs}
+            guessComponent={guessFor(activePane)}
+            openEnvLink={openEnvLink}
+            insertEnvExample={insertEnvExample}
           />
         )}
       </div>
       {palette === 'commands' && <Palette items={commandItems} placeholder="Type a command" onClose={() => setPalette(undefined)} />}
+      {deployOffer && (
+        <div className="deploy-offer" data-deploy-offer>
+          <header>
+            <span>🐍 Deploy finished</span>
+            <button className="icon" onClick={() => setDeployOffer(undefined)}>
+              ✕
+            </button>
+          </header>
+          <p className="muted small mono">{deployOffer.cmd}</p>
+          {!deployOffer.env && <p className="small">Which environment? Add its name to the command, or pick one in Envs (⌘E).</p>}
+          <div className="chips">
+            {deployOffer.links.map((l) => (
+              <button
+                key={l.name}
+                className="chip on"
+                onClick={() => {
+                  openEnvLink(l);
+                  setDeployOffer(undefined);
+                }}
+              >
+                {l.name} · {l.env}
+                {l.component ? ` · ${l.component}` : ''}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {fx.snow && <Snow />}
+      {fx.matrix && <MatrixRain />}
+      {game === 'quiz' && <Quiz onClose={() => setGame(undefined)} />}
+      {game === 'snake' && <SnakeMini onClose={() => setGame(undefined)} />}
+      {game === 'sprint' && <TypeSprint onClose={() => setGame(undefined)} />}
+      {game === 'about' && about && (
+        <div className="overlay" onMouseDown={() => setGame(undefined)}>
+          <div className="fun-card about" onMouseDown={(e) => e.stopPropagation()}>
+            <img src={snakeLogo} alt="" width={64} height={64} />
+            <h2>ViperTerm {about.version}</h2>
+            <p>
+              {about.arch === 'arm64' ? 'Apple Silicon (arm64), native' : about.rosetta ? 'Intel build running under Rosetta: install the universal or arm64 build' : 'Intel (x64), native'}
+            </p>
+            <p className="muted small">Electron {about.electron}</p>
+          </div>
+        </div>
+      )}
       {palette === 'history' && <Palette items={historyItems} placeholder="Search your shell history (Enter types it, you press Enter to run)" empty="No history found." onClose={() => setPalette(undefined)} />}
     </div>
   );
