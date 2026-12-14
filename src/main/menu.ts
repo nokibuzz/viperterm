@@ -1,0 +1,91 @@
+import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron';
+import type { MenuAction } from '../shared/types.js';
+
+/** App menu. Shortcuts live here so they work even while the terminal or the browser has focus. */
+export function buildMenu(opts: { newWindow: () => void; openSettings: () => void }): Menu {
+  const send = (action: MenuAction) => () => BrowserWindow.getFocusedWindow()?.webContents.send('menu', action);
+  const item = (label: string, accelerator: string, action: MenuAction): MenuItemConstructorOptions => ({ label, accelerator, click: send(action) });
+  const template: MenuItemConstructorOptions[] = [
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: opts.openSettings },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    },
+    {
+      label: 'Shell',
+      submenu: [
+        item('New Tab', 'CmdOrCtrl+T', 'new-tab'),
+        { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: opts.newWindow },
+        { type: 'separator' },
+        item('Split Right', 'CmdOrCtrl+D', 'split-right'),
+        item('Split Down', 'CmdOrCtrl+Shift+D', 'split-down'),
+        { type: 'separator' },
+        item('Close', 'CmdOrCtrl+W', 'close'),
+      ],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' },
+        { type: 'separator' },
+        item('Find…', 'CmdOrCtrl+F', 'find'),
+        item('Clear', 'CmdOrCtrl+K', 'clear'),
+        item('Search History…', 'CmdOrCtrl+R', 'history'),
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        item('Command Palette…', 'CmdOrCtrl+Shift+P', 'palette'),
+        item('Inbox', 'CmdOrCtrl+I', 'toggle-inbox'),
+        item('Browser', 'CmdOrCtrl+B', 'toggle-browser'),
+        { type: 'separator' },
+        item('Previous Command', 'CmdOrCtrl+Up', 'prompt-prev'),
+        item('Next Command', 'CmdOrCtrl+Down', 'prompt-next'),
+        { type: 'separator' },
+        item('Bigger Text', 'CmdOrCtrl+=', 'font-bigger'),
+        item('Smaller Text', 'CmdOrCtrl+-', 'font-smaller'),
+        item('Actual Size', 'CmdOrCtrl+0', 'font-reset'),
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+        { role: 'toggleDevTools', accelerator: 'Alt+CmdOrCtrl+I' },
+      ],
+    },
+    {
+      label: 'Window',
+      submenu: [
+        item('Next Tab', 'CmdOrCtrl+Shift+]', 'next-tab'),
+        item('Previous Tab', 'CmdOrCtrl+Shift+[', 'prev-tab'),
+        { type: 'separator' },
+        item('Focus Pane Left', 'CmdOrCtrl+Alt+Left', 'focus-left'),
+        item('Focus Pane Right', 'CmdOrCtrl+Alt+Right', 'focus-right'),
+        item('Focus Pane Up', 'CmdOrCtrl+Alt+Up', 'focus-up'),
+        item('Focus Pane Down', 'CmdOrCtrl+Alt+Down', 'focus-down'),
+        { type: 'separator' },
+        ...Array.from({ length: 9 }, (_, i) => item(`Tab ${i + 1}`, `CmdOrCtrl+${i + 1}`, `tab-${i + 1}` as MenuAction)),
+        { type: 'separator' },
+        { role: 'minimize' },
+        { role: 'zoom' },
+        { role: 'front' },
+      ],
+    },
+  ];
+  return Menu.buildFromTemplate(template);
+}

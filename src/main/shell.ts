@@ -1,0 +1,114 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+
+/**
+ * Shell integration: a few lines that print prompt and command marks (OSC 133), the current folder (OSC 7)
+ * and the command line (ViperTerm's OSC 7701). Your own rc files load first and are never edited.
+ *
+ * zsh: ZDOTDIR points at our folder; each of our files loads yours from your real ZDOTDIR, then we hand
+ * ZDOTDIR back after .zshrc. bash: --rcfile loads your profile files, then the snippet.
+ */
+
+const ZSH_SWAP_IN = `__vt_dir="$ZDOTDIR"
+ZDOTDIR="\${VIPERTERM_USER_ZDOTDIR:-$HOME}"`;
+const ZSH_SWAP_OUT = `VIPERTERM_USER_ZDOTDIR="$ZDOTDIR"
+ZDOTDIR="$__vt_dir"`;
+
+const loader = (file: string) => `# ViperTerm: load your own ${file}. Your files are never changed.
+${ZSH_SWAP_IN}
+[[ -f "$ZDOTDIR/${file}" ]] && builtin source "$ZDOTDIR/${file}"
+${ZSH_SWAP_OUT}
+`;
+
+const ZSHRC = `# ViperTerm: load your own .zshrc, then the integration. Your files are never changed.
+${ZSH_SWAP_IN}
+[[ -f "$ZDOTDIR/.zshrc" ]] && builtin source "$ZDOTDIR/.zshrc"
+VIPERTERM_USER_ZDOTDIR="$ZDOTDIR"
+builtin source "$__vt_dir/viperterm.zsh"
+# From here on ZDOTDIR is yours again: zsh reads your .zlogin next, and child shells see your setup.
+ZDOTDIR="$VIPERTERM_USER_ZDOTDIR"
+unset __vt_dir
+`;
+
+export const ZSH_INTEGRATION = `# ViperTerm shell integration (zsh)
+[[ -o interactive ]] || return 0
+[[ -n "$__vt_loaded" ]] && return 0
+__vt_loaded=1
+__vt_running=""
+__vt_precmd() {
+  local ec=$?
+  [[ -n "$__vt_running" ]] && builtin printf '\\e]133;D;%s\\a' "$ec"
+  __vt_running=""
+  builtin printf '\\e]7;file://%s%s\\a' "\${HOST}" "\${PWD}"
+  builtin printf '\\e]133;A\\a'
+}
+__vt_preexec() {
+  __vt_running=1
+  builtin printf '\\e]7701;cmd;%s\\a' "$(builtin printf '%s' "\${1[1,2000]}" | base64 | tr -d '\\n')"
+  builtin printf '\\e]133;C\\a'
+}
+# First in the list, so the exit code is read before other hooks (prompt themes) run.
+precmd_functions=(__vt_precmd \${precmd_functions[@]})
+preexec_functions+=(__vt_preexec)
+`;
+
+export const BASH_RC = `# ViperTerm shell integration (bash). Loads your profile like a login shell; your files are never changed.
+[ -f /etc/profile ] && . /etc/profile
+if [ -f "$HOME/.bash_profile" ]; then . "$HOME/.bash_profile"
+elif [ -f "$HOME/.bash_login" ]; then . "$HOME/.bash_login"
+elif [ -f "$HOME/.profile" ]; then . "$HOME/.profile"; fi
+if [ ! -f "$HOME/.bash_profile" ] && [ -f "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi
+__vt_running=""
+__vt_at_prompt=""
+__vt_prompt_start() {
+  local ec=$?
+  [ -n "$__vt_running" ] && printf '\\e]133;D;%s\\a' "$ec"
+  __vt_running=""
+  __vt_at_prompt=1
+  return $ec
+}
+__vt_prompt_end() {
+  printf '\\e]7;file://%s%s\\a' "$HOSTNAME" "$PWD"
+  printf '\\e]133;A\\a'
+  __vt_at_prompt=""
+}
+__vt_preexec() {
+  [ -n "$COMP_LINE" ] && return
+  [ -n "$__vt_at_prompt" ] && return
+  [ -n "$__vt_running" ] && return
+  case "$BASH_COMMAND" in __vt_prompt_start*|__vt_prompt_end*) return ;; esac
+  __vt_running=1
+  printf '\\e]7701;cmd;%s\\a' "$(printf '%s' "\${BASH_COMMAND:0:2000}" | base64 | tr -d '\\n')"
+  printf '\\e]133;C\\a'
+}
+trap '__vt_preexec' DEBUG
+PROMPT_COMMAND="__vt_prompt_start; \${PROMPT_COMMAND:+$PROMPT_COMMAND; }__vt_prompt_end"
+`;
+
+export interface ShellLaunch {
+  file: string;
+  args: string[];
+  env: Record<string, string>;
+}
+
+/** Write the integration files under `dir` (the app's data folder). Cheap; done on every start. */
+export function installIntegration(dir: string): void {
+  const zsh = join(dir, 'zsh');
+  mkdirSync(zsh, { recursive: true });
+  writeFileSync(join(zsh, '.zshenv'), loader('.zshenv'));
+  writeFileSync(join(zsh, '.zprofile'), loader('.zprofile'));
+  writeFileSync(join(zsh, '.zshrc'), ZSHRC);
+  writeFileSync(join(zsh, '.zlogin'), loader('.zlogin'));
+  writeFileSync(join(zsh, 'viperterm.zsh'), ZSH_INTEGRATION);
+  writeFileSync(join(dir, 'viperterm.bash'), BASH_RC);
+}
+
+/** How to start `shell` as a login shell, with or without the integration. */
+export function shellLaunch(shell: string, dir: string, integration: boolean, env: NodeJS.ProcessEnv): ShellLaunch {
+  const name = basename(shell);
+  if (integration && name === 'zsh') {
+    return { file: shell, args: ['-l'], env: { ZDOTDIR: join(dir, 'zsh'), VIPERTERM_USER_ZDOTDIR: env.ZDOTDIR || env.HOME || '' } };
+  }
+  if (integration && name === 'bash') return { file: shell, args: ['--rcfile', join(dir, 'viperterm.bash'), '-i'], env: {} };
+  return { file: shell, args: ['-l'], env: {} };
+}

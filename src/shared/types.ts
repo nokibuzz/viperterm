@@ -1,0 +1,172 @@
+/** Types shared by the main process, the preload bridge and the renderer. */
+
+export type ThemeName = 'viper' | 'daylight';
+export type LinkTarget = 'browser' | 'external';
+
+export interface Settings {
+  fontFamily: string;
+  fontSize: number;
+  lineHeight: number;
+  theme: ThemeName;
+  /** Shell to run. Default: $SHELL, then /bin/zsh. */
+  shell?: string;
+  /** Emit prompt and command marks (OSC 133, OSC 7) through a small snippet. Never edits your rc files. */
+  shellIntegration: boolean;
+  /** Where Cmd+click on a link opens. Shift+Cmd+click opens the other one. */
+  links: LinkTarget;
+  /** Notify when a command that ran this long finishes in a tab you are not looking at. 0 turns it off. */
+  notifyAfterSeconds: number;
+  scrollback: number;
+  /** Option acts as Meta (Alt). Off by default, so Option still types characters such as š or @. */
+  macOptionIsMeta: boolean;
+  /** Reopen your tabs, splits and folders on start. */
+  restoreSession: boolean;
+  devInbox: {
+    enabled: boolean;
+    /** How to run Dev Inbox, e.g. "dev-inbox" or "node /path/to/dev-inbox/dist/cli.js". Default: found on PATH. */
+    command?: string;
+  };
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  fontFamily: '"JetBrains Mono", "MesloLGS NF", "SF Mono", Menlo, monospace',
+  fontSize: 13,
+  lineHeight: 1.15,
+  theme: 'viper',
+  shellIntegration: true,
+  links: 'browser',
+  notifyAfterSeconds: 15,
+  scrollback: 10000,
+  macOptionIsMeta: false,
+  restoreSession: true,
+  devInbox: { enabled: true },
+};
+
+export interface PtyCreate {
+  id: string;
+  cwd?: string;
+  cols: number;
+  rows: number;
+}
+
+/** The foreground process of a pane, read from `ps` (command line, so `node …/claude` still reads as claude). */
+export interface PtyForeground {
+  id: string;
+  /** What you started (the oldest foreground process). */
+  command: string;
+  /** Every foreground command, oldest first. */
+  all: string[];
+}
+
+export type LayoutNode =
+  | { type: 'pane'; id: string; cwd?: string }
+  | { type: 'split'; dir: 'row' | 'column'; a: LayoutNode; b: LayoutNode; ratio: number };
+
+export interface SavedTab {
+  title?: string;
+  layout: LayoutNode;
+  active?: string;
+}
+
+export interface SavedSession {
+  version: 1;
+  tabs: SavedTab[];
+  activeTab: number;
+}
+
+/** The Dev Inbox `events` contract (JSON lines). Keep in step with dev-inbox/src/commands/watch.ts. */
+export type InboxEvent =
+  | { type: 'session'; id: string; kind: string; tool: string; where: string; state: string; waitingFor?: string; detail?: string; exitCode?: number; at: string }
+  | { type: 'session.end'; id: string; at: string }
+  | { type: 'card.added' | 'card.changed'; id: string; bucket: 'now' | 'today' | 'digest'; rule: string; reason: string; title: string; ref?: string; url?: string; at: string; synthetic?: boolean }
+  | { type: 'card.removed'; id: string; title: string; at: string };
+
+export type InboxStatus =
+  | { state: 'off' }
+  | { state: 'missing'; detail: string }
+  | { state: 'starting'; command: string }
+  | { state: 'running'; command: string }
+  | { state: 'error'; command: string; detail: string };
+
+export interface BrowserState {
+  url: string;
+  title: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+}
+
+export interface Bounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Menu and shortcut actions sent from the main process to the focused window. */
+export type MenuAction =
+  | 'new-tab'
+  | 'close'
+  | 'split-right'
+  | 'split-down'
+  | 'focus-left'
+  | 'focus-right'
+  | 'focus-up'
+  | 'focus-down'
+  | 'next-tab'
+  | 'prev-tab'
+  | 'palette'
+  | 'history'
+  | 'toggle-inbox'
+  | 'toggle-browser'
+  | 'find'
+  | 'clear'
+  | 'prompt-prev'
+  | 'prompt-next'
+  | 'font-bigger'
+  | 'font-smaller'
+  | 'font-reset'
+  | `tab-${number}`;
+
+export interface ViperApi {
+  platform: string;
+  home: string;
+  settings(): Promise<Settings>;
+  saveSettings(patch: Partial<Settings>): Promise<Settings>;
+  openSettingsFile(): void;
+  onSettings(cb: (s: Settings) => void): () => void;
+
+  ptyCreate(req: PtyCreate): Promise<{ ok: true } | { ok: false; error: string }>;
+  ptyWrite(id: string, data: string): void;
+  ptyResize(id: string, cols: number, rows: number): void;
+  ptyKill(id: string): void;
+  onPtyData(cb: (id: string, data: string) => void): () => void;
+  onPtyExit(cb: (id: string, code: number) => void): () => void;
+  onPtyForeground(cb: (list: PtyForeground[]) => void): () => void;
+
+  loadSession(): Promise<SavedSession | undefined>;
+  saveSession(s: SavedSession): void;
+  history(): Promise<string[]>;
+  addHistory(cmd: string): void;
+
+  notify(title: string, body: string, paneId?: string): void;
+  onFocusPane(cb: (paneId: string) => void): () => void;
+  setBadge(count: number): void;
+  openExternal(url: string): void;
+  onMenu(cb: (a: MenuAction) => void): () => void;
+
+  inboxStatus(): Promise<InboxStatus>;
+  inboxCommand(): Promise<string | undefined>;
+  inboxRestart(): void;
+  onInboxEvent(cb: (e: InboxEvent) => void): () => void;
+  onInboxStatus(cb: (s: InboxStatus) => void): () => void;
+
+  browserShow(bounds: Bounds): void;
+  browserHide(): void;
+  browserNavigate(url: string): void;
+  browserBack(): void;
+  browserForward(): void;
+  browserReload(): void;
+  browserOpenExternal(): void;
+  onBrowserState(cb: (s: BrowserState) => void): () => void;
+}

@@ -1,0 +1,248 @@
+import { app, BrowserWindow, ipcMain, Menu, Notification, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { dedupeNewestFirst, parseHistory } from '../shared/osc.js';
+import type { Bounds, InboxEvent, InboxStatus, PtyCreate, SavedSession, Settings } from '../shared/types.js';
+import { SideBrowser } from './browser.js';
+import { loginEnv, userShell } from './env.js';
+import { InboxProcess } from './inbox.js';
+import { buildMenu } from './menu.js';
+import { PtyManager } from './pty.js';
+import { mergeSettings, readSettings, writeSettings } from './settings.js';
+import { installIntegration } from './shell.js';
+
+app.setName('ViperTerm');
+const SMOKE = process.env.VIPERTERM_SMOKE;
+// A smoke run (CI or a local check) uses its own data folder and never touches the user's session.
+if (SMOKE) app.setPath('userData', join(SMOKE, 'userData'));
+
+const dataDir = () => app.getPath('userData');
+const settingsFile = () => join(dataDir(), 'settings.json');
+const sessionFile = () => join(dataDir(), 'session.json');
+const historyFile = () => join(dataDir(), 'history.json');
+const integrationDir = () => join(dataDir(), 'shell');
+
+let settings: Settings;
+const shellPath = () => userShell(settings.shell);
+const env = () => loginEnv(shellPath());
+
+const ptys = new PtyManager({ shell: shellPath, integrationDir: integrationDir(), integration: () => settings.shellIntegration, env, version: app.getVersion() });
+const browsers = new Map<number, SideBrowser>();
+const windows = new Set<BrowserWindow>();
+let restoreNext = true;
+/** Windows that reopen the saved session: the first one, and the one opened from the Dock after all closed. */
+const restoreFor = new Set<number>();
+
+// Events seen so far, so a window opened later gets the current cards (bounded).
+const inboxLog: InboxEvent[] = [];
+const broadcast = (channel: string, ...args: unknown[]) => {
+  for (const w of windows) if (!w.isDestroyed()) w.webContents.send(channel, ...args);
+};
+
+const inbox = new InboxProcess({
+  shell: shellPath,
+  env,
+  command: () => settings.devInbox.command,
+  enabled: () => settings.devInbox.enabled && (!SMOKE || !!process.env.VIPERTERM_SMOKE_INBOX),
+  onEvent: (e: InboxEvent) => {
+    inboxLog.push(e);
+    if (inboxLog.length > 2000) inboxLog.splice(0, inboxLog.length - 2000);
+    broadcast('inbox:event', e);
+  },
+  onStatus: (s: InboxStatus) => broadcast('inbox:status', s),
+});
+
+function createWindow(): BrowserWindow {
+  const dark = settings.theme !== 'daylight';
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 520,
+    minHeight: 320,
+    title: 'ViperTerm',
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 12, y: 12 },
+    backgroundColor: dark ? '#0d1210' : '#f7f8f5',
+    show: false,
+    webPreferences: { preload: join(__dirname, '../preload/preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+  });
+  windows.add(win);
+  if (restoreNext) restoreFor.add(win.webContents.id);
+  restoreNext = false;
+  browsers.set(win.webContents.id, new SideBrowser(win));
+  const wcId = win.webContents.id;
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.once('ready-to-show', () => {
+    if (!SMOKE) win.show();
+  });
+  win.on('closed', () => {
+    windows.delete(win);
+    browsers.get(wcId)?.destroy();
+    browsers.delete(wcId);
+  });
+  win.webContents.on('destroyed', () => {
+    for (const id of ownedPtys(wcId)) ptys.kill(id);
+  });
+  void win.loadFile(join(__dirname, '../renderer/index.html'));
+  return win;
+}
+
+const ptyOwners = new Map<string, number>();
+const ownedPtys = (wcId: number) => [...ptyOwners].filter(([, w]) => w === wcId).map(([id]) => id);
+
+function readJson<T>(file: string): T | undefined {
+  try {
+    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as T) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function shellHistory(): string[] {
+  const files = [env().HISTFILE, join(homedir(), '.zsh_history'), join(homedir(), '.bash_history')].filter((f): f is string => !!f && existsSync(f));
+  const out: string[] = [];
+  for (const f of [...new Set(files)]) {
+    try {
+      // zsh may write "metafied" bytes for non-ASCII text; such lines only look odd in search.
+      const text = readFileSync(f).toString('utf8');
+      out.push(...parseHistory(text).slice(-5000));
+    } catch {
+      // unreadable history is fine
+    }
+  }
+  return out;
+}
+
+let appHistory: string[] = [];
+let historyTimer: NodeJS.Timeout | undefined;
+
+function registerIpc(): void {
+  const handle = <T extends unknown[], R>(ch: string, fn: (e: IpcMainInvokeEvent, ...a: T) => R) => ipcMain.handle(ch, (e, ...a) => fn(e, ...(a as T)));
+  const on = <T extends unknown[]>(ch: string, fn: (e: IpcMainEvent, ...a: T) => void) => ipcMain.on(ch, (e, ...a) => fn(e, ...(a as T)));
+
+  handle('settings:get', () => settings);
+  handle('settings:save', (_e, patch: Partial<Settings>) => {
+    const devInboxBefore = JSON.stringify(settings.devInbox);
+    settings = mergeSettings(settings, patch);
+    writeSettings(settingsFile(), settings);
+    broadcast('settings', settings);
+    if (JSON.stringify(settings.devInbox) !== devInboxBefore) inbox.restart();
+    return settings;
+  });
+  on('settings:open', () => openSettings());
+
+  handle('pty:create', (e, req: PtyCreate) => {
+    const r = ptys.create(e.sender, req);
+    if (r.ok) ptyOwners.set(req.id, e.sender.id);
+    return r;
+  });
+  on('pty:write', (_e, id: string, data: string) => ptys.write(id, data));
+  on('pty:resize', (_e, id: string, cols: number, rows: number) => ptys.resize(id, cols, rows));
+  on('pty:kill', (_e, id: string) => {
+    ptys.kill(id);
+    ptyOwners.delete(id);
+  });
+
+  handle('session:load', (e) => {
+    if (!restoreFor.has(e.sender.id) || !settings.restoreSession || SMOKE) return undefined;
+    return readJson<SavedSession>(sessionFile());
+  });
+  on('session:save', (_e, s: SavedSession) => {
+    if (SMOKE) return;
+    mkdirSync(dataDir(), { recursive: true });
+    writeFileSync(sessionFile(), JSON.stringify(s));
+  });
+
+  handle('history:list', () => dedupeNewestFirst([...shellHistory(), ...appHistory], 3000));
+  on('history:add', (_e, cmd: string) => {
+    if (!cmd || cmd.length > 2000) return;
+    appHistory.push(cmd);
+    if (appHistory.length > 1000) appHistory = appHistory.slice(-1000);
+    clearTimeout(historyTimer);
+    historyTimer = setTimeout(() => {
+      if (!SMOKE) writeFileSync(historyFile(), JSON.stringify(appHistory));
+    }, 1000);
+  });
+
+  on('notify', (e, title: string, body: string, paneId?: string) => {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title, body, silent: false });
+    const sender = e.sender;
+    n.on('click', () => {
+      const win = BrowserWindow.fromWebContents(sender);
+      if (!win) return;
+      win.show();
+      win.focus();
+      if (paneId) sender.send('focus-pane', paneId);
+    });
+    n.show();
+  });
+  on('badge', (_e, count: number) => app.dock?.setBadge(count > 0 ? String(count) : ''));
+  on('open-external', (_e, url: string) => {
+    if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url);
+  });
+
+  handle('inbox:status', () => inbox.status);
+  handle('inbox:command', () => inbox.command ?? inbox.resolve());
+  handle('inbox:log', () => inboxLog);
+  on('inbox:restart', () => {
+    inboxLog.length = 0;
+    inbox.restart();
+  });
+
+  const browser = (e: IpcMainEvent) => browsers.get(e.sender.id);
+  on('browser:show', (e, b: Bounds) => browser(e)?.show(b));
+  on('browser:hide', (e) => browser(e)?.hide());
+  on('browser:navigate', (e, url: string) => browser(e)?.navigate(url));
+  on('browser:back', (e) => browser(e)?.back());
+  on('browser:forward', (e) => browser(e)?.forward());
+  on('browser:reload', (e) => browser(e)?.reload());
+  on('browser:external', (e) => browser(e)?.openExternal());
+
+  // Smoke test: the renderer reports what it saw, then the app quits.
+  on('smoke:result', (_e, result: unknown) => {
+    if (!SMOKE) return;
+    writeFileSync(join(SMOKE, 'result.json'), JSON.stringify(result, null, 2));
+    const win = [...windows][0];
+    void win?.webContents.capturePage().then((img) => {
+      writeFileSync(join(SMOKE, 'screenshot.png'), img.toPNG());
+      app.quit();
+    });
+  });
+}
+
+function openSettings(): void {
+  if (!existsSync(settingsFile())) writeSettings(settingsFile(), settings);
+  void shell.openPath(settingsFile());
+}
+
+app.whenReady().then(() => {
+  settings = readSettings(settingsFile());
+  installIntegration(integrationDir());
+  appHistory = readJson<string[]>(historyFile()) ?? [];
+  registerIpc();
+  Menu.setApplicationMenu(buildMenu({ newWindow: () => createWindow(), openSettings }));
+  createWindow();
+  inbox.start();
+  app.on('activate', () => {
+    if (windows.size === 0) {
+      restoreNext = true;
+      createWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  // macOS keeps the app in the Dock; a smoke run quits.
+  if (SMOKE || process.platform !== 'darwin') app.quit();
+});
+
+app.on('before-quit', () => {
+  inbox.stop();
+  ptys.killAll();
+});

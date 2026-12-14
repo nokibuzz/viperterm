@@ -1,0 +1,61 @@
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parseEvent } from '../src/main/inbox.js';
+import { foregroundByTty } from '../src/main/pty.js';
+import { mergeSettings } from '../src/main/settings.js';
+import { installIntegration, shellLaunch } from '../src/main/shell.js';
+import { applyEvent, emptyInbox, needsYou } from '../src/renderer/inbox.js';
+import { DEFAULT_SETTINGS } from '../src/shared/types.js';
+
+describe('foreground processes', () => {
+  it('groups foreground commands per tty, oldest first', () => {
+    const out = ['ttys003 Ss    100 -zsh', 'ttys003 S+    120 node /usr/local/bin/claude', 'ttys003 S+    130 git status', 'ttys004 S+    200 vim x'].join('\n');
+    const fg = foregroundByTty(out);
+    expect(fg.get('ttys003')).toEqual(['node /usr/local/bin/claude', 'git status']);
+    expect(fg.get('ttys004')).toEqual(['vim x']);
+  });
+});
+
+describe('shell integration', () => {
+  it('starts zsh with our ZDOTDIR and remembers yours', () => {
+    const l = shellLaunch('/bin/zsh', '/data/shell', true, { HOME: '/Users/x', ZDOTDIR: '/Users/x/.config/zsh' });
+    expect(l.env).toEqual({ ZDOTDIR: '/data/shell/zsh', VIPERTERM_USER_ZDOTDIR: '/Users/x/.config/zsh' });
+    expect(shellLaunch('/bin/bash', '/d', true, {}).args).toEqual(['--rcfile', '/d/viperterm.bash', '-i']);
+    expect(shellLaunch('/opt/homebrew/bin/fish', '/d', true, {}).args).toEqual(['-l']);
+    expect(shellLaunch('/bin/zsh', '/d', false, {}).env).toEqual({});
+  });
+  it('writes loader files that source your own rc files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vt-'));
+    installIntegration(dir);
+    expect(readFileSync(join(dir, 'zsh', '.zshrc'), 'utf8')).toContain('builtin source "$ZDOTDIR/.zshrc"');
+    expect(readFileSync(join(dir, 'zsh', 'viperterm.zsh'), 'utf8')).toContain('133;D;%s');
+  });
+});
+
+describe('settings', () => {
+  it('falls back to defaults for broken values', () => {
+    const s = mergeSettings(DEFAULT_SETTINGS, { fontSize: 999, theme: 'neon' as never, devInbox: { enabled: false } });
+    expect(s.fontSize).toBe(DEFAULT_SETTINGS.fontSize);
+    expect(s.theme).toBe('viper');
+    expect(s.devInbox.enabled).toBe(false);
+  });
+});
+
+describe('dev inbox stream', () => {
+  it('parses event lines and keeps the current cards and sessions', () => {
+    expect(parseEvent('not json')).toBeUndefined();
+    let s = emptyInbox();
+    for (const line of [
+      '{"type":"card.added","id":"c1","bucket":"now","rule":"r","reason":"waiting 2h","title":"Review MR","at":"2026-12-14T10:00:00Z"}',
+      '{"type":"session","id":"s1","kind":"agent","tool":"claude","where":"repo","state":"waiting","waitingFor":"permission","at":"2026-12-14T10:00:00Z"}',
+      '{"type":"card.added","id":"c2","bucket":"today","rule":"r","reason":"x","title":"Y","at":"2026-12-14T10:00:00Z"}',
+      '{"type":"card.removed","id":"c2","title":"Y","at":"2026-12-14T10:01:00Z"}',
+    ]) s = applyEvent(s, parseEvent(line)!);
+    expect([...s.cards.keys()]).toEqual(['c1']);
+    expect(needsYou(s)).toBe(2);
+    s = applyEvent(s, { type: 'session.end', id: 's1', at: '' });
+    expect(needsYou(s)).toBe(1);
+  });
+});

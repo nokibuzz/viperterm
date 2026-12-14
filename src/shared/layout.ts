@@ -1,0 +1,69 @@
+import type { LayoutNode } from './types.js';
+
+/** Pure operations on a tab's split tree. Each leaf is one terminal pane. */
+
+export function paneIds(node: LayoutNode): string[] {
+  return node.type === 'pane' ? [node.id] : [...paneIds(node.a), ...paneIds(node.b)];
+}
+
+/** Split `id` in two. `row` puts the new pane on the right, `column` below. */
+export function splitPane(node: LayoutNode, id: string, dir: 'row' | 'column', newId: string, cwd?: string): LayoutNode {
+  if (node.type === 'pane') return node.id === id ? { type: 'split', dir, a: node, b: { type: 'pane', id: newId, cwd }, ratio: 0.5 } : node;
+  return { ...node, a: splitPane(node.a, id, dir, newId, cwd), b: splitPane(node.b, id, dir, newId, cwd) };
+}
+
+/** Remove a pane; its sibling takes its place. Undefined when the last pane is gone. */
+export function removePane(node: LayoutNode, id: string): LayoutNode | undefined {
+  if (node.type === 'pane') return node.id === id ? undefined : node;
+  const a = removePane(node.a, id);
+  const b = removePane(node.b, id);
+  if (!a) return b;
+  if (!b) return a;
+  return { ...node, a, b };
+}
+
+export function setRatio(node: LayoutNode, path: string, ratio: number): LayoutNode {
+  if (node.type === 'pane') return node;
+  if (path === '') return { ...node, ratio: Math.min(0.9, Math.max(0.1, ratio)) };
+  const [head, rest] = [path[0], path.slice(1)];
+  return head === 'a' ? { ...node, a: setRatio(node.a, rest, ratio) } : { ...node, b: setRatio(node.b, rest, ratio) };
+}
+
+export function mapPanes(node: LayoutNode, fn: (p: Extract<LayoutNode, { type: 'pane' }>) => LayoutNode): LayoutNode {
+  if (node.type === 'pane') return fn(node);
+  return { ...node, a: mapPanes(node.a, fn), b: mapPanes(node.b, fn) };
+}
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export function paneRects(node: LayoutNode, r: Rect = { x: 0, y: 0, w: 1, h: 1 }): Map<string, Rect> {
+  if (node.type === 'pane') return new Map([[node.id, r]]);
+  const first: Rect = node.dir === 'row' ? { ...r, w: r.w * node.ratio } : { ...r, h: r.h * node.ratio };
+  const second: Rect = node.dir === 'row' ? { ...r, x: r.x + first.w, w: r.w - first.w } : { ...r, y: r.y + first.h, h: r.h - first.h };
+  return new Map([...paneRects(node.a, first), ...paneRects(node.b, second)]);
+}
+
+/** The nearest pane in a direction, by the centers of the panes' rectangles. */
+export function neighbor(node: LayoutNode, id: string, dir: 'left' | 'right' | 'up' | 'down'): string | undefined {
+  const rects = paneRects(node);
+  const from = rects.get(id);
+  if (!from) return undefined;
+  const cx = from.x + from.w / 2;
+  const cy = from.y + from.h / 2;
+  let best: { id: string; d: number } | undefined;
+  for (const [other, r] of rects) {
+    if (other === id) continue;
+    const ox = r.x + r.w / 2;
+    const oy = r.y + r.h / 2;
+    const ok = dir === 'left' ? r.x + r.w <= from.x + 1e-9 : dir === 'right' ? r.x >= from.x + from.w - 1e-9 : dir === 'up' ? r.y + r.h <= from.y + 1e-9 : r.y >= from.y + from.h - 1e-9;
+    if (!ok) continue;
+    const d = Math.hypot(ox - cx, oy - cy);
+    if (!best || d < best.d) best = { id: other, d };
+  }
+  return best?.id;
+}
