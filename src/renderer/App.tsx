@@ -5,6 +5,7 @@ import { mapPanes, neighbor, paneIds, removePane, setRatio, splitPane } from '..
 import { agentMatchesTool, normalizeUrl } from '../shared/osc.js';
 import { findTopic, TOPICS, type TopicId } from '../shared/quiz.js';
 import { AGENT_LAUNCHERS, findAgent, skillInstallCommand, skillPackName } from '../shared/tabs.js';
+import { bookmarkGroups, findBookmark } from '../shared/links.js';
 import type { BrowserState, InboxStatus, LayoutNode, MenuAction, SavedSession, Settings, ThemeName } from '../shared/types.js';
 import { api } from './api.js';
 import { FindBar } from './FindBar.js';
@@ -57,6 +58,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   const [agents, setAgents] = useState<string[]>([]);
   const [skillsOffer, setSkillsOffer] = useState<string[]>();
   const [renaming, setRenaming] = useState<string>();
+  const [skillsMissing, setSkillsMissing] = useState<string[]>();
+  const [toast, setToast] = useState<string>();
   const [about, setAbout] = useState<{ version: string; arch: string; rosetta: boolean; electron: string }>();
   const [deployOffer, setDeployOffer] = useState<{ cmd: string; env?: string; component?: string; links: ResolvedLink[] }>();
   const [recentDirs, setRecentDirs] = useState<string[]>(() => JSON.parse(localStorage.getItem('recentDirs') ?? '[]') as string[]);
@@ -170,6 +173,32 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     if (cmd) runInTab(cmd);
     setSkillsOffer(undefined);
   }, [runInTab]);
+  /** Bookmarks open in the browser panel, or your default browser with Shift. */
+  const openBookmark = useCallback((url: string, external: boolean) => {
+    if (external) return api.openExternal(url);
+    setSide('browser');
+    api.browserNavigate(url);
+  }, []);
+  const flash = (text: string) => {
+    setToast(text);
+    setTimeout(() => setToast((t) => (t === text ? undefined : t)), 1800);
+  };
+  /** ⌘J: the next pane that needs you (red first, then agents waiting for you, then failed commands). */
+  const nextAttention = useCallback(() => {
+    const rank = (p: TermPane) => ({ attention: 0, 'your-turn': 1, failed: 2 } as Record<string, number>)[p.status()] ?? 9;
+    const panes = tabsRef.current.flatMap((t) => paneIds(t.layout)).map((id) => terminals.get(id)).filter((p): p is TermPane => !!p && rank(p) < 9);
+    if (!panes.length) return flash('Nothing needs you.');
+    const best = Math.min(...panes.map(rank));
+    const tier = panes.filter((p) => rank(p) === best);
+    const cur = tabsRef.current[activeRef.current]?.active;
+    focusPane(tier[(tier.findIndex((p) => p.id === cur) + 1) % tier.length].id);
+  }, [terminals, focusPane]);
+  const copyOutput = (p?: TermPane) => {
+    const text = p?.lastCommandOutput();
+    if (!text) return flash('No finished command output to copy.');
+    void navigator.clipboard.writeText(text);
+    flash(`Copied ${text.split('\n').length} lines of output`);
+  };
   const openQuiz = (topic?: TopicId) => {
     setQuizTopic(topic);
     setGame('quiz');
@@ -258,6 +287,17 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         if (!a) return say(id, `viperterm: unknown agent "${rest[0]}". Try: ${AGENT_LAUNCHERS.map((x) => x.bin).join(', ')}`, true);
         return startAgent(a.bin, pane?.cwd);
       }
+      case 'link': {
+        const b = rest.length ? findBookmark(settings.bookmarks, rest.join(' ')) : undefined;
+        if (!b) {
+          setSide('links');
+          return rest.length ? say(id, `viperterm: no link matches "${rest.join(' ')}". The Links panel lists them.`, true) : undefined;
+        }
+        say(id, `→ ${b.name}: ${b.url}`);
+        return openBookmark(b.url, false);
+      }
+      case 'guide':
+        return setSide('guide');
       case 'skills':
         if (!settings.skillPacks.length) return say(id, 'viperterm: no skill packs in settings ("skillPacks").', true);
         return installSkills(settings.skillPacks);
@@ -385,6 +425,15 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     void api.agentsInstalled().then(setAgents);
   }, []);
   useEffect(() => {
+    void api.skillsMissing(settings.skillPacks).then(setSkillsMissing);
+  }, [settings.skillPacks, side]);
+  // First start: open the Guide once.
+  useEffect(() => {
+    if (localStorage.getItem('guide-seen') || api.smoke) return;
+    localStorage.setItem('guide-seen', '1');
+    setSide('guide');
+  }, []);
+  useEffect(() => {
     if (!settings.skillPacks.length || localStorage.getItem('skills-offer') === 'never' || sessionStorage.getItem('skills-offer')) return;
     void api.skillsMissing(settings.skillPacks).then((missing) => setSkillsOffer(missing.length ? missing : undefined));
   }, [settings.skillPacks]);
@@ -416,6 +465,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   useEffect(() => api.onFocusPane((id) => focusPane(id)), [focusPane]);
 
   const attentionCount = terminals.all().filter((p) => p.status() === 'attention').length;
+  const yourTurnCount = terminals.all().filter((p) => p.status() === 'your-turn').length;
   const nowCount = needsYou(inbox);
   useEffect(() => api.setBadge(attentionCount + nowCount), [attentionCount, nowCount]);
 
@@ -442,6 +492,14 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         return newTab();
       case 'new-agent':
         return setPalette('agents');
+      case 'toggle-links':
+        return toggleSide('links');
+      case 'toggle-guide':
+        return toggleSide('guide');
+      case 'next-attention':
+        return nextAttention();
+      case 'copy-output':
+        return copyOutput(pane);
       case 'close':
         if (!t || !pane) return;
         if (pane.busy() && !window.confirm(`Close this pane? "${pane.label()}" is still running.`)) return;
@@ -532,6 +590,12 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     { id: 'quiz', label: '/quiz', hint: 'interview-style questions: pick a topic', run: () => openQuiz() },
     ...TOPICS.map((t) => ({ id: `quiz-${t.id}`, label: `/quiz ${t.aliases[0] ?? t.id}`, hint: t.name, run: () => openQuiz(t.id) })),
     ...agentItems(),
+    { id: 'toggle-links', label: 'Toggle links and learning', hint: '⇧⌘L', run: () => toggleSide('links') },
+    { id: 'toggle-guide', label: 'Guide: what ViperTerm needs', hint: '⇧⌘G', run: () => toggleSide('guide') },
+    { id: 'next-attention', label: 'Next tab that needs you', hint: '⌘J', run: nextAttention },
+    { id: 'copy-output', label: 'Copy the last command output', hint: '⌥⌘C', run: () => copyOutput(activePane) },
+    { id: 'learning', label: `Learning lists: ${settings.bookmarks.builtIn ? 'shown → hide' : 'hidden → show'}`, run: () => saveSettings({ bookmarks: { ...settings.bookmarks, builtIn: !settings.bookmarks.builtIn } }) },
+    ...bookmarkGroups(settings.bookmarks).flatMap((g) => g.items.map((b) => ({ id: `bm-${g.id}-${b.url}`, label: `Link: ${b.name}`, hint: g.title, run: () => openBookmark(b.url, false) }))),
     { id: 'skills', label: `Agent skills: install or update ${settings.skillPacks.map(skillPackName).join(', ') || '(none set)'}`, hint: 'Claude Code, Codex, Cursor', run: () => installSkills(settings.skillPacks) },
     { id: 'snake', label: '/snake', hint: 'the viper mini game', run: () => setGame('snake') },
     { id: 'sprint', label: '/sprint', hint: 'type a command fast', run: () => setGame('sprint') },
@@ -555,8 +619,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   }));
 
   // ---- smoke test (VIPERTERM_SMOKE): a scripted run through the app, see smoke.ts ----
-  const smokeCtx = useRef({ terminals, inboxRef, actions, setSide, setFx, setGame, openQuiz, saveSettings, setPalette, getActivity: () => activity, getDeployOffer: () => deployOffer, getTabs: () => tabsRef.current, getAgents: () => agents });
-  smokeCtx.current = { terminals, inboxRef, actions, setSide, setFx, setGame, openQuiz, saveSettings, setPalette, getActivity: () => activity, getDeployOffer: () => deployOffer, getTabs: () => tabsRef.current, getAgents: () => agents };
+  const smokeCtx = useRef({ terminals, inboxRef, actions, setSide, setFx, setGame, openQuiz, saveSettings, setPalette, getActivity: () => activity, getDeployOffer: () => deployOffer, getTabs: () => tabsRef.current, getAgents: () => agents, nextAttention, copyOutput: () => copyOutput(activePane) });
+  smokeCtx.current = { terminals, inboxRef, actions, setSide, setFx, setGame, openQuiz, saveSettings, setPalette, getActivity: () => activity, getDeployOffer: () => deployOffer, getTabs: () => tabsRef.current, getAgents: () => agents, nextAttention, copyOutput: () => copyOutput(activePane) };
   useEffect(() => {
     if (api.smoke) void runSmoke(() => smokeCtx.current);
   }, []);
@@ -629,6 +693,11 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           </button>
         </div>
         <div className="title-actions">
+          {attentionCount + yourTurnCount > 0 && (
+            <button className={`needs-chip ${attentionCount ? 'bad' : ''}`} onClick={nextAttention} title="Jump to the next tab that needs you (⌘J)" data-needs-chip>
+              {attentionCount ? `${attentionCount} needs you` : `${yourTurnCount} your turn`} · ⌘J
+            </button>
+          )}
           <button className={side === 'inbox' ? 'on' : ''} onClick={() => toggleSide('inbox')} title="Inbox (⌘I)">
             Inbox{nowCount ? <span className="badge">{nowCount}</span> : null}
           </button>
@@ -680,6 +749,21 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
             guessComponent={guessFor(activePane)}
             openEnvLink={openEnvLink}
             insertEnvExample={insertEnvExample}
+            bookmarks={settings.bookmarks}
+            openLink={openBookmark}
+            installSkills={() => installSkills(settings.skillPacks)}
+            guide={{
+              integration: !!activePane?.integration,
+              shell: settings.shell ?? 'zsh',
+              agents,
+              inbox: inboxStatus,
+              inboxCommand,
+              skillPacks: settings.skillPacks,
+              skillsMissing,
+              envLinks: envs.links.length,
+              bookmarks: settings.bookmarks,
+              browserEnv: settings.browserEnv && settings.links === 'browser',
+            }}
           />
         )}
       </div>
@@ -746,6 +830,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           </div>
         </div>
       )}
+      {toast && <div className="toast" data-toast>{toast}</div>}
       {fx.snow && <Snow />}
       {fx.matrix && <MatrixRain />}
       {game === 'quiz' && <Quiz topic={quizTopic} onClose={() => setGame(undefined)} />}

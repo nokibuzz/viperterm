@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { normalizeEnvs } from '../shared/envs.js';
+import { normalizeBookmarks } from '../shared/links.js';
 import { isSkillPack } from '../shared/tabs.js';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/types.js';
 
@@ -24,6 +25,7 @@ export function mergeSettings(base: Settings, patch: Partial<Settings>): Setting
   if (typeof out.browserEnv !== 'boolean') out.browserEnv = base.browserEnv;
   if (!Array.isArray(out.skillPacks)) out.skillPacks = base.skillPacks;
   out.skillPacks = out.skillPacks.filter(isSkillPack);
+  out.bookmarks = normalizeBookmarks({ ...base.bookmarks, ...(patch.bookmarks ?? {}) });
   return out;
 }
 

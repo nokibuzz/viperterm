@@ -1,5 +1,5 @@
-// App icon: a terminal window themed with viper scales. The realistic viper (shared with ViperCue)
-// sits in the top-left corner of the screen; a green prompt and a red cursor fill the rest.
+// App icon: viper skin as the background, the realistic viper (shared with ViperCue) in the
+// top-left corner, and the terminal prompt: a green chevron and a red cursor.
 // Renders build/icon.png and build/icon.icns (macOS: sips + iconutil).
 import { Resvg } from '@resvg/resvg-js';
 import { execFileSync } from 'node:child_process';
@@ -9,37 +9,32 @@ const snake = readFileSync('build/snake.png').toString('base64');
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#14231b"/><stop offset="1" stop-color="#050807"/>
+      <stop offset="0" stop-color="#16271d"/><stop offset="1" stop-color="#050807"/>
     </linearGradient>
-    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#22362b"/><stop offset="1" stop-color="#17251d"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.3" cy="0.35" r="0.6">
-      <stop offset="0" stop-color="#3ddc84" stop-opacity="0.22"/><stop offset="1" stop-color="#3ddc84" stop-opacity="0"/>
+    <radialGradient id="scale" cx="0.5" cy="0.9" r="0.75">
+      <stop offset="0" stop-color="#2c7a4e"/><stop offset="0.7" stop-color="#173d28"/><stop offset="1" stop-color="#0d2016"/>
     </radialGradient>
-    <!-- viper scales: overlapping arcs, the terminal's own theme -->
-    <pattern id="scales" width="64" height="56" patternUnits="userSpaceOnUse">
-      <path d="M0 28 Q16 0 32 28 Q48 0 64 28 M-32 56 Q-16 28 0 56 Q16 28 32 56 Q48 28 64 56 Q80 28 96 56" fill="none" stroke="#3ddc84" stroke-opacity="0.16" stroke-width="3"/>
+    <radialGradient id="glow" cx="0.28" cy="0.3" r="0.65">
+      <stop offset="0" stop-color="#3ddc84" stop-opacity="0.18"/><stop offset="1" stop-color="#3ddc84" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" cx="0.5" cy="0.5" r="0.75">
+      <stop offset="0.55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.55"/>
+    </radialGradient>
+    <!-- viper skin: fish-scale rows, each row drawn under the one above it -->
+    <pattern id="skin" width="64" height="64" patternUnits="userSpaceOnUse">
+      <circle cx="0" cy="64" r="32" fill="url(#scale)" stroke="#3ddc84" stroke-opacity="0.28" stroke-width="2"/><circle cx="64" cy="64" r="32" fill="url(#scale)" stroke="#3ddc84" stroke-opacity="0.28" stroke-width="2"/>
+      <circle cx="32" cy="32" r="32" fill="url(#scale)" stroke="#3ddc84" stroke-opacity="0.28" stroke-width="2"/>
+      <circle cx="0" cy="0" r="32" fill="url(#scale)" stroke="#3ddc84" stroke-opacity="0.28" stroke-width="2"/><circle cx="64" cy="0" r="32" fill="url(#scale)" stroke="#3ddc84" stroke-opacity="0.28" stroke-width="2"/>
     </pattern>
     <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
   </defs>
   <g clip-path="url(#tile)">
     <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
-    <rect x="100" y="214" width="824" height="710" fill="url(#scales)"/>
-    <rect x="100" y="214" width="824" height="710" fill="url(#glow)"/>
-    <!-- window bar -->
-    <rect x="100" y="100" width="824" height="114" fill="url(#bar)"/>
-    <rect x="100" y="212" width="824" height="4" fill="#3ddc84" fill-opacity="0.25"/>
-    <circle cx="206" cy="157" r="21" fill="#ff4d4d"/>
-    <circle cx="270" cy="157" r="21" fill="#f0a43a"/>
-    <circle cx="334" cy="157" r="21" fill="#3ddc84"/>
-    <!-- the viper sits in the top-left corner of the screen, about a sixth of it -->
-    <image x="148" y="246" width="320" height="320" xlink:href="data:image/png;base64,${snake}"/>
-    <!-- terminal output next to it -->
-    <rect x="512" y="300" width="300" height="24" rx="12" fill="#9fe8bf" fill-opacity="0.32"/>
-    <rect x="512" y="360" width="220" height="24" rx="12" fill="#9fe8bf" fill-opacity="0.24"/>
-    <rect x="512" y="420" width="260" height="24" rx="12" fill="#9fe8bf" fill-opacity="0.18"/>
-    <rect x="512" y="480" width="150" height="24" rx="12" fill="#ff4d4d" fill-opacity="0.45"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#skin)" opacity="0.75"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#vignette)"/>
+    <!-- the viper sits in the top-left corner, about a sixth of the tile -->
+    <image x="150" y="150" width="340" height="340" xlink:href="data:image/png;base64,${snake}"/>
     <!-- the prompt: a green chevron and a red cursor -->
     <path d="M196 652 L290 720 L196 788" fill="none" stroke="#3ddc84" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="336" y="752" width="170" height="40" rx="12" fill="#ff4d4d"/>

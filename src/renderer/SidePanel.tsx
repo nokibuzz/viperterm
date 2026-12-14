@@ -3,9 +3,11 @@ import { linksFor, type EnvSettings, type ResolvedLink } from '../shared/envs.js
 import { normalizeUrl } from '../shared/osc.js';
 import type { BrowserState, InboxStatus } from '../shared/types.js';
 import { api } from './api.js';
+import { GuideView, LinksView, type GuideState } from './Guide.js';
 import type { InboxCard, InboxSession, InboxState } from './inbox.js';
+import type { BookmarkSettings } from '../shared/links.js';
 
-export type SideView = 'inbox' | 'browser' | 'activity' | 'envs';
+export type SideView = 'inbox' | 'browser' | 'activity' | 'envs' | 'links' | 'guide';
 
 export interface ActivityEntry {
   key: string;
@@ -37,6 +39,10 @@ export function SidePanel(props: {
   guessComponent?: string;
   openEnvLink: (l: ResolvedLink) => void;
   insertEnvExample: () => void;
+  bookmarks: BookmarkSettings;
+  openLink: (url: string, external: boolean) => void;
+  guide: GuideState;
+  installSkills: () => void;
 }) {
   const onDrag = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -66,6 +72,12 @@ export function SidePanel(props: {
         <button className={props.view === 'envs' ? 'on' : ''} onClick={() => props.setView('envs')}>
           Envs
         </button>
+        <button className={props.view === 'links' ? 'on' : ''} onClick={() => props.setView('links')} title="Quick links and learning (⇧⌘L)">
+          Links
+        </button>
+        <button className={props.view === 'guide' ? 'on' : ''} onClick={() => props.setView('guide')} title="What ViperTerm needs (⇧⌘G)">
+          Guide
+        </button>
         <span className="spacer" />
         <button className="icon" onClick={props.onClose} title="Close panel">
           ✕
@@ -74,6 +86,8 @@ export function SidePanel(props: {
       {props.view === 'inbox' && <InboxView {...props} />}
       {props.view === 'browser' && <BrowserView state={props.browser} covered={props.browserCovered} width={props.width} />}
       {props.view === 'activity' && <ActivityView list={props.activity} show={props.showCommand} />}
+      {props.view === 'links' && <LinksView bookmarks={props.bookmarks} open={props.openLink} currentPage={props.browser.url ? { url: props.browser.url, title: props.browser.title } : undefined} />}
+      {props.view === 'guide' && <GuideView g={props.guide} runInTab={props.runInTab} insertEnvExample={props.insertEnvExample} installSkills={props.installSkills} openView={props.setView} />}
       {props.view === 'envs' && <EnvsView envs={props.envs} guess={props.guessComponent} open={props.openEnvLink} insertExample={props.insertEnvExample} />}
     </aside>
   );

@@ -5,6 +5,7 @@ import { parseViperOsc } from '../src/shared/osc.js';
 import { findTopic, QUESTIONS, quizRound, TOPICS } from '../src/shared/quiz.js';
 import { cleanProgramTitle, findAgent, skillInstallCommand, skillPackName, tabTitle } from '../src/shared/tabs.js';
 import { newGame, step, turn } from '../src/shared/snake.js';
+import { AI_TOOLS, bookmarkGroups, findBookmark, LEARN_AGENTS, normalizeBookmarks } from '../src/shared/links.js';
 
 const envs = normalizeEnvs({
   list: ['dev', { name: 'prod', vars: { host: 'example.com' } }],
@@ -162,5 +163,27 @@ describe('snake mini game', () => {
     const g = newGame(10, 5, fixed);
     expect(turn(g, 'left').next).toBe('right');
     expect(turn(g, 'up').next).toBe('up');
+  });
+});
+
+describe('links and learning', () => {
+  it('shows the built-in lists by default and hides them when turned off', () => {
+    expect(bookmarkGroups(normalizeBookmarks(undefined)).map((g) => g.id)).toEqual(['mine', 'ai', 'learn']);
+    expect(bookmarkGroups(normalizeBookmarks({ builtIn: false })).map((g) => g.id)).toEqual(['mine']);
+  });
+  it('accepts plain URLs and drops anything that is not a web link', () => {
+    const s = normalizeBookmarks({ links: ['https://grafana.example.com/', { name: 'Board', url: 'https://jira.example.com/board' }, { name: 'x', url: 'javascript:alert(1)' }, 'file:///etc/passwd'] as never });
+    expect(s.links).toEqual([{ name: 'grafana.example.com', url: 'https://grafana.example.com/' }, { name: 'Board', url: 'https://jira.example.com/board' }]);
+  });
+  it('finds a link by a word, your own links first', () => {
+    const s = normalizeBookmarks({ links: [{ name: 'MCP team notes', url: 'https://notes.example.com' }] });
+    expect(findBookmark(s, 'mcp')?.url).toBe('https://notes.example.com');
+    expect(findBookmark(s, 'context engineering')?.url).toContain('context-engineering');
+    expect(findBookmark(normalizeBookmarks({ builtIn: false }), 'mcp')).toBeUndefined();
+  });
+  it('built-in links are https and unique', () => {
+    const all = [...AI_TOOLS, ...LEARN_AGENTS].map((b) => b.url);
+    expect(all.every((u) => u.startsWith('https://'))).toBe(true);
+    expect(new Set(all).size).toBe(all.length);
   });
 });

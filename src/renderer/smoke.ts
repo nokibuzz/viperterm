@@ -22,6 +22,8 @@ export interface SmokeCtx {
   openQuiz: (topic?: TopicId) => void;
   setPalette: Dispatch<SetStateAction<'commands' | 'history' | 'agents' | undefined>>;
   getAgents: () => string[];
+  nextAttention: () => void;
+  copyOutput: () => void;
   saveSettings: (p: Partial<Settings>) => void;
   getActivity: () => ActivityEntry[];
   getDeployOffer: () => { env?: string; component?: string; links: unknown[] } | undefined;
@@ -95,6 +97,12 @@ async function runDemo(ctx: () => SmokeCtx): Promise<void> {
   ctx().setSide('envs');
   await sleep(800);
   await api.smokeShot('demo-envs');
+  ctx().setSide('links');
+  await sleep(800);
+  await api.smokeShot('demo-links');
+  ctx().setSide('guide');
+  await sleep(1200);
+  await api.smokeShot('demo-guide');
   ctx().openQuiz('spring');
   await sleep(600);
   await api.smokeShot('demo-quiz');
@@ -146,6 +154,10 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('tab title shows the running command', await until(() => tabTitle().title === 'sleep 2', 1800), tabTitle());
     r = await until(() => p.last !== beforeSleep && p.last, 8000);
     check('duration measured (sleep 2)', r && (r.end ?? 0) - r.start >= 1900, r && (r.end ?? 0) - r.start);
+    r = await run("printf 'line-a\\nline-b\\n'");
+    check('last command output can be copied (⌥⌘C)', p.lastCommandOutput() === 'line-a\nline-b', p.lastCommandOutput());
+    ctx().copyOutput();
+    check('copy output confirms with the line count', await until(() => document.querySelector('[data-toast]')?.textContent === 'Copied 2 lines of output', 2000), document.querySelector('[data-toast]')?.textContent);
     r = await run('git --version');
     check('git runs', r?.exit === 0, r?.exit);
     r = await run('rm -rf /tmp/vtsmoke-repo && git init -q /tmp/vtsmoke-repo && cd /tmp/vtsmoke-repo && touch a.txt b.txt');
@@ -172,6 +184,11 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('split right opens a second shell', split);
     api.ptyWrite(p.id, "sleep 0.5; printf '\\a'\r");
     check('bell in a background pane raises a badge', await until(() => p.status() === 'attention', 6000), p.status());
+    check('title bar shows how many tabs need you', await until(() => document.querySelector('[data-needs-chip]')?.textContent?.startsWith('1 needs you'), 2000), document.querySelector('[data-needs-chip]')?.textContent);
+    ctx().nextAttention();
+    check('⌘J jumps to the pane that needs you', await until(() => p.status() !== 'attention' && !document.querySelector('[data-needs-chip]'), 3000), p.status());
+    ctx().actions.current('focus-right');
+    await sleep(200);
     ctx().actions.current('close');
     check('close pane returns to one pane', await until(() => ctx().terminals.all().length === 1, 5000));
     ctx().actions.current('focus-left');
@@ -199,11 +216,29 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     const agentList = await until(() => document.querySelector('.palette') && (document.querySelectorAll('.palette-item').length === ctx().getAgents().length || document.querySelector('.palette-empty')), 2000);
     check('agent palette lists the agents found on PATH', agentList, ctx().getAgents());
     ctx().setPalette('commands');
-    await sleep(200);
+    await until(() => document.querySelector('.palette input[placeholder^="Type a command"]'), 2000);
     typeInto(document.querySelector('.palette input'), 'example.com/docs');
-    check('palette offers to open a typed web address', await until(() => document.querySelector('.palette-item .label')?.textContent === 'Open in browser panel: example.com/docs', 2000));
+    check('palette offers to open a typed web address', await until(() => document.querySelector('.palette-item .label')?.textContent === 'Open in browser panel: example.com/docs', 2000), [document.querySelectorAll('.palette input').length, (document.querySelector('.palette input') as HTMLInputElement)?.value, [...document.querySelectorAll('.palette-item .label')].slice(0,3).map((e) => e.textContent)]);
     ctx().setPalette(undefined);
     await sleep(200);
+
+    // Links: your quick links plus the built-in AI and learning lists, which can be hidden.
+    ctx().setSide('links');
+    const groups = () => [...document.querySelectorAll('[data-links-group]')].map((g) => g.getAttribute('data-links-group')).join(',');
+    check('links panel: quick links, AI tools, learning (on by default)', await until(() => groups() === 'mine,ai,learn', 3000), groups());
+    await api.smokeShot('links');
+    ctx().saveSettings({ bookmarks: { builtIn: false, links: [{ name: 'Team board', url: `http://127.0.0.1:${port}/app/board` }] } });
+    check('learning lists can be turned off', await until(() => groups() === 'mine' && document.querySelector('[data-links-group=mine] .row-title')?.textContent === 'Team board', 3000), groups());
+    await run('vt link team');
+    b = await settle(`http://127.0.0.1:${port}/app/board`, 'ok board');
+    check('vt link opens a quick link in the panel', b, b ?? (await api.smokeBrowser()));
+    ctx().saveSettings({ bookmarks: { builtIn: true, links: [] } });
+    // Guide: what ViperTerm needs, checked live.
+    ctx().setSide('guide');
+    const step = (id: string) => document.querySelector(`[data-guide-step=${id}]`)?.getAttribute('data-state');
+    check('guide checks shell integration live', await until(() => step('shell') === 'ok' && document.querySelectorAll('[data-guide-step]').length === 9, 3000), step('shell'));
+    await api.smokeShot('guide');
+    ctx().setSide(undefined);
 
     // Environment links and the deploy offer.
     ctx().saveSettings({

@@ -22,12 +22,15 @@ keeps all of that next to your shell:
 | open a link without leaving the terminal | ⌘+click, `vt open <url>`, or any tool that opens a browser (`gh`, `vite`, Python). It loads in the built-in browser panel. |
 | check a deploy | `vt env prod payments-api` opens Argo CD, logs or the app from your URL patterns. You need no API token. |
 | see your merge requests and alerts | The inbox panel (⌘I) shows [Dev Inbox](https://github.com/nokibuzz/dev-inbox) cards. |
+| know what to fix after an agent run | ⌘J jumps to the next tab that needs you. ⌥⌘C copies what the last command printed, to paste into an agent or a ticket. |
+| keep docs and dashboards one key away | The **Links** panel (⇧⌘L): your quick links, plus AI docs and agentic-development learning material that you can hide. |
+| set it up right | The **Guide** panel (⇧⌘G) checks shell integration, agents, Dev Inbox, skills and environment links, with a button for each missing step. |
 | practise for an interview while CI runs | `/quiz java`: 123 interview-style questions across 8 topics. |
 
 It is a normal terminal first. Your shell, your dotfiles, oh-my-zsh, powerlevel10k, zsh-autosuggestions and
 fzf all keep working, because ViperTerm loads your rc files and never edits them.
 
-> **Status: early (v0.3).** macOS only, as one universal app. The app is ad-hoc signed and **not
+> **Status: early (v0.4).** macOS only, as one universal app. The app is ad-hoc signed and **not
 > notarized** (see [First start](#first-start)). Tested on an Intel Mac; not yet run on Apple Silicon
 > hardware. [What is tested](#tests).
 
@@ -63,8 +66,8 @@ The install script does this step for you. On a company Mac, check your IT polic
    [Environment links](#environment-links)).
 5. **Take a quiz.** Run `vt quiz` and pick a topic with keys 1–9.
 
-The first time, ViperTerm also offers to install the [Speedx](https://github.com/nokibuzz/speedx) agent
-skills (see [Agent skills](#agent-skills)).
+The first time, ViperTerm opens the [Guide](#guide) and offers to install the
+[Speedx](https://github.com/nokibuzz/speedx) agent skills (see [Agent skills](#agent-skills)).
 
 ## Keys
 
@@ -79,7 +82,10 @@ skills (see [Agent skills](#agent-skills)).
 | ⌘R | Search shell history. Enter types the command; you press Enter to run it. |
 | ⌘F / ⌘K | Find / clear |
 | ⌘↑ / ⌘↓ | Jump to the previous / next command |
+| ⌘J | Next tab that needs you (red first, then *your turn*, then failed commands) |
+| ⌥⌘C | Copy the output of the last command |
 | ⌘I / ⌘B / ⌘E / ⇧⌘A | Inbox / browser / environments / activity panel |
+| ⇧⌘L / ⇧⌘G | Links and learning / Guide |
 | ⌘= ⌘- ⌘0 | Text size |
 
 Option still types `@`, `š` or `[` on European keyboards. To use Option as Meta (Alt), run *Option as
@@ -98,6 +104,8 @@ vt env staging payments-api            # first environment link for staging · p
 vt env prod payments-api logs          # a named link
 vt agent codex                         # Codex in a new tab, same folder
 vt skills                              # install or update the agent skill packs
+vt link grafana                        # open a quick link or a learning page by a word from its name
+vt guide                               # what ViperTerm needs to work fully
 vt notify "migration done"             # desktop notification
 vt quiz spring                         # interview-style quiz (java, spring, react, ts, devops, sql, design, git)
 vt snow | vt matrix | vt snake | vt sprint
@@ -174,6 +182,34 @@ in settings (⌘,), under `environments`:
   environment and component named in it. Both `helm upgrade payments-api -n prod` and
   `argocd app sync payments-api-prod` work. Set `"afterDeploy": "open"` to open the first link right away, or
   `"off"` to turn the offer off.
+
+### Links and learning
+
+The **Links** panel (⇧⌘L) has three lists. Click opens the page in the browser panel; Shift+click opens your
+default browser. Every link is also in the palette, and `vt link <word>` opens one by name.
+
+- **Quick links:** your own. Open a page in the browser panel and click **+ Add the browser page**, or list
+  them in settings:
+  `"bookmarks": { "builtIn": true, "links": [{ "name": "Team board", "url": "https://jira.example.com/board" }] }`.
+- **AI tools:** docs for Claude Code, the Claude API, Codex, Cursor, MCP and the MCP Registry, Spring AI,
+  LangChain4j, AGENTS.md, skills.sh and Speedx.
+- **Learn agentic development:** Anthropic's *Building effective agents*, *Writing tools for agents* and
+  *Effective context engineering*, 12-factor agents, the Anthropic courses and cookbooks, the Hugging Face
+  agents course, DeepLearning.AI short courses and the Agentic Harness Lab.
+
+The two built-in lists are on by default. Hide them with **Hide learning lists** in the panel, the palette,
+or `"builtIn": false`.
+
+<p align="center"><img src="docs/links.png" width="760" alt="The Links panel with AI tools docs and learning material next to a Claude Code tab"></p>
+
+### Guide
+
+The **Guide** panel (⇧⌘G, `vt guide`) lists what ViperTerm needs and checks it live: shell integration,
+coding agents on your PATH, agent notifications, Dev Inbox, the Speedx skills, environment links, links,
+`$BROWSER` and updates. Each missing step has a button: install, insert an example, copy a config line or
+open the right panel. It opens once on first start.
+
+<p align="center"><img src="docs/guide.png" width="760" alt="The Guide panel: shell integration, agents, Dev Inbox and environment links checked"></p>
 
 ### Agent skills
 
@@ -257,6 +293,7 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   "links": "browser",
   "browserEnv": true,
   "skillPacks": ["nokibuzz/speedx"],
+  "bookmarks": { "builtIn": true, "links": [] },
   "notifyAfterSeconds": 15,
   "macOptionIsMeta": false,
   "restoreSession": true,
@@ -279,16 +316,18 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
 
 ## Tests
 
-- `npm test`: 34 unit tests. They cover the split layout, escape sequences, history parsing, environment
-  templates, deploy detection, sign-in return, `vt` decoding, tab names, agents, skill packs, the quiz bank
-  and the snake game.
-- `VIPERTERM_SMOKE=<dir>`: a scripted run through the real app, with 40 checks and screenshots. The release
+- `npm test`: 38 unit tests. They cover the split layout, escape sequences, history parsing, environment
+  templates, deploy detection, sign-in return, `vt` decoding, tab names, agents, skill packs, the quiz bank,
+  links and the snake game.
+- `VIPERTERM_SMOKE=<dir>`: a scripted run through the real app, with 48 checks and screenshots. The release
   notes give the result for the packaged app. The checks cover:
   - standard commands: echo, `false` (exit 1), `cd`, `ls | head`, unicode and emoji, 30,000 lines of output,
     `sleep 2`, git;
   - tab names for a running command, an idle git folder and an agent with its topic;
   - a stand-in agent detected as *working* and stopped with Ctrl+C (exit 130);
-  - splits, and a bell badge in a background pane;
+  - splits, a bell badge in a background pane, the *needs you* counter and ⌘J;
+  - copying the last command's output;
+  - the Links panel (built-in lists on and off, `vt link`) and the Guide's live checks;
   - the browser panel: `vt open` with a same-origin sign-in and with SSO, `$BROWSER`, and a web address typed
     in the palette;
   - `vt env`, the deploy offer, and a `vt` sequence without the key being ignored;

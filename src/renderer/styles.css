@@ -86,7 +86,8 @@ body.dragging .term-host, body.dragging .browser-area { pointer-events: none; }
 .side { flex: none; display: flex; flex-direction: column; background: var(--scales), var(--panel); border-left: 1px solid var(--border); position: relative; min-width: 280px; }
 .side-drag { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
 .side-tabs { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-.side-tabs button { color: var(--muted); }
+.side-tabs button { color: var(--muted); padding-left: 7px; padding-right: 7px; white-space: nowrap; }
+.side-tabs { overflow-x: auto; scrollbar-width: none; }
 .side-tabs button.on { color: var(--text); background: var(--raised); }
 .side-tabs .spacer { flex: 1; }
 
@@ -172,6 +173,21 @@ kbd { font: 11px Menlo, monospace; border: 1px solid var(--border); border-radiu
 .tab-agent:hover { color: var(--accent); border-color: var(--accent); }
 .skills-offer { top: 54px; bottom: auto; }
 .skills-offer p:not(.mono) { white-space: normal; }
+.needs-chip { -webkit-app-region: no-drag; font-size: 11px; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); border-radius: 10px; padding: 2px 9px; }
+.needs-chip.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 60%, transparent); }
+.toast { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 30; background: var(--raised); border: 1px solid var(--accent); border-radius: 10px; padding: 6px 14px; font-size: 12px; box-shadow: 0 10px 30px #0008; }
+.links-view, .guide { overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.links-group h4 { margin: 10px 4px 4px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.links-view .item-row .remove { margin-left: auto; opacity: 0; }
+.links-view .item-row:hover .remove { opacity: 0.7; }
+.guide-step { display: flex; gap: 10px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 9px; }
+.guide-step.ok { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.guide-step.todo { border-color: color-mix(in srgb, var(--bad) 40%, var(--border)); }
+.guide-mark { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; background: var(--raised); color: var(--muted); }
+.guide-step.ok .guide-mark { background: var(--accent); color: #04140a; }
+.guide-step.todo .guide-mark { color: var(--bad); border: 1px solid var(--bad); }
+.guide-title { font-weight: 600; margin-bottom: 2px; }
+.guide-action { margin-top: 6px; border: 1px solid var(--border); padding: 2px 9px; font-size: 12px; }
 .quiz-actions { display: flex; gap: 8px; justify-content: center; }
 .quiz-done .quiz-actions button { margin-left: 0; }
 .quiz-topics { display: grid; gap: 5px; }

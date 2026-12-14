@@ -1,6 +1,7 @@
 /** Types shared by the main process, the preload bridge and the renderer. */
 
 import { DEFAULT_ENVS, type EnvSettings } from './envs.js';
+import { DEFAULT_BOOKMARKS, type BookmarkSettings } from './links.js';
 import { DEFAULT_SKILL_PACKS } from './tabs.js';
 
 export type ThemeName = 'viper' | 'daylight' | 'matrix';
@@ -21,6 +22,8 @@ export interface Settings {
   browserEnv: boolean;
   /** Agent skill packs ("owner/repo") that ViperTerm offers to install for Claude Code, Codex and Cursor. */
   skillPacks: string[];
+  /** Quick links, plus the built-in AI docs and agentic-development learning lists (builtIn, on by default). */
+  bookmarks: BookmarkSettings;
   /** Notify when a command that ran this long finishes in a tab you are not looking at. 0 turns it off. */
   notifyAfterSeconds: number;
   scrollback: number;
@@ -48,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   links: 'browser',
   browserEnv: true,
   skillPacks: DEFAULT_SKILL_PACKS,
+  bookmarks: DEFAULT_BOOKMARKS,
   notifyAfterSeconds: 15,
   scrollback: 10000,
   macOptionIsMeta: false,
@@ -151,6 +155,10 @@ export type MenuAction =
   | 'toggle-activity'
   | 'toggle-envs'
   | 'new-agent'
+  | 'toggle-links'
+  | 'toggle-guide'
+  | 'next-attention'
+  | 'copy-output'
   | `tab-${number}`;
 
 export interface ViperApi {

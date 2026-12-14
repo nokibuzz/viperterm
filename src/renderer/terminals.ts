@@ -18,6 +18,8 @@ export interface CommandRecord {
   end?: number;
   exit?: number;
   marker?: IMarker;
+  /** First line of the command's output. */
+  outMarker?: IMarker;
 }
 
 export interface PaneHooks {
@@ -181,7 +183,7 @@ export class TermPane {
   private onCommandStart(): void {
     const text = this.pendingCmd;
     this.pendingCmd = undefined;
-    this.current = { text, start: Date.now(), marker: this.prompts.at(-1) };
+    this.current = { text, start: Date.now(), marker: this.prompts.at(-1), outMarker: this.term.registerMarker(0) };
     if (text) api.addHistory(text);
     this.hooks.changed();
   }
@@ -337,6 +339,27 @@ export class TermPane {
   /** What the tab shows: the agent and its topic, the running command, or the folder and branch. */
   describe(custom?: string): TabTitle {
     return tabTitle({ custom, agent: this.agent, programTitle: this.title, command: this.runningCommand(), cwd: this.cwd, home: homeDir(), branch: this.git.branch });
+  }
+
+  /** Text the last finished command printed (between its start and the next prompt). */
+  lastCommandOutput(): string | undefined {
+    const rec = this.last;
+    const start = rec?.outMarker && !rec.outMarker.isDisposed ? rec.outMarker.line : rec?.marker && !rec.marker.isDisposed ? rec.marker.line + 1 : undefined;
+    if (start === undefined) return undefined;
+    const buf = this.term.buffer.active;
+    const next = this.prompts.at(-1);
+    const end = next && !next.isDisposed && next.line >= start ? next.line : buf.length;
+    const lines: string[] = [];
+    for (let i = start; i < end; i++) {
+      const line = buf.getLine(i);
+      if (!line) continue;
+      const text = line.translateToString(true);
+      // Wrapped lines continue the previous one.
+      if (line.isWrapped && lines.length) lines[lines.length - 1] += text;
+      else lines.push(text);
+    }
+    while (lines.length && !lines.at(-1)!.trim()) lines.pop();
+    return lines.join('\n');
   }
 
   /** Short label for notifications and the palette. */
