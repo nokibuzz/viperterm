@@ -152,6 +152,12 @@ export class TermPane {
         }
         return false;
       }
+      // Shift+Enter: a new line inside Claude Code, Codex and other agents instead of sending the prompt.
+      // They read a line feed (Ctrl+J) as "insert newline"; a shell still runs the line, as with Enter.
+      if (e.key === 'Enter' && e.shiftKey && !e.altKey && !e.ctrlKey) {
+        api.ptyWrite(this.id, '\n');
+        return false;
+      }
       if (e.altKey && !this.term.options.macOptionIsMeta && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         api.ptyWrite(this.id, e.key === 'ArrowLeft' ? '\x1bb' : '\x1bf');
         return false;

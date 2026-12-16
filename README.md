@@ -30,7 +30,7 @@ keeps all of that next to your shell:
 It is a normal terminal first. Your shell, your dotfiles, oh-my-zsh, powerlevel10k, zsh-autosuggestions and
 fzf all keep working, because ViperTerm loads your rc files and never edits them.
 
-> **Status: early (v0.4).** macOS only, as one universal app. The app is ad-hoc signed and **not
+> **Status: early (v0.5).** macOS only, as one universal app. The app is ad-hoc signed and **not
 > notarized** (see [First start](#first-start)). Tested on an Intel Mac; not yet run on Apple Silicon
 > hardware. [What is tested](#tests).
 
@@ -84,6 +84,8 @@ The first time, ViperTerm opens the [Guide](#guide) and offers to install the
 | ⌘↑ / ⌘↓ | Jump to the previous / next command |
 | ⌘J | Next tab that needs you (red first, then *your turn*, then failed commands) |
 | ⌥⌘C | Copy the output of the last command |
+| ⌥⌘T | Open the tab's folder in another terminal app |
+| ⇧↩ | New line in Claude Code, Codex and other agents (sends a line feed) |
 | ⌘I / ⌘B / ⌘E / ⇧⌘A | Inbox / browser / environments / activity panel |
 | ⇧⌘L / ⇧⌘G | Links and learning / Guide |
 | ⌘= ⌘- ⌘0 | Text size |
@@ -106,6 +108,7 @@ vt agent codex                         # Codex in a new tab, same folder
 vt skills                              # install or update the agent skill packs
 vt link grafana                        # open a quick link or a learning page by a word from its name
 vt guide                               # what ViperTerm needs to work fully
+vt term                                # this folder in your other terminal app
 vt notify "migration done"             # desktop notification
 vt quiz spring                         # interview-style quiz (java, spring, react, ts, devops, sql, design, git)
 vt snow | vt matrix | vt snake | vt sprint
@@ -182,6 +185,47 @@ in settings (⌘,), under `environments`:
   environment and component named in it. Both `helm upgrade payments-api -n prod` and
   `argocd app sync payments-api-prod` work. Set `"afterDeploy": "open"` to open the first link right away, or
   `"off"` to turn the offer off.
+- **Only where it runs.** Give a component `"envs": ["dev", "prod"]` and the Envs panel offers it only in
+  those environments. If you type it in another one, the panel says where it runs. A link can also have
+  `"components": [...]`.
+- **Where it opens.** Every link row has **▣** (browser panel), **↗** (default browser) and **⧉** (copy).
+  A link with `"open": "external"` always opens in your default browser.
+
+### Team profiles
+
+A team profile is one file with the team's environments, components, URL templates and team links. A new
+colleague is set up in a minute, without editing settings.
+
+- **Share:** ⌘E → **Export…** saves the environments you see as `<name>.viperterm-profile.json`.
+- **Use:** ⌘E → **Import…** shows what changes first: new, changed and removed environments, components and
+  links, and anything it skipped. **Add and use** (or **Replace**) applies it. Importing the same file again
+  changes nothing.
+- **Switch:** the menu in the Envs panel, or *Team profile* in the palette. Your own environments stay as
+  they are. A profile with `"folders": ["payments-"]` is picked automatically in tabs whose folder matches.
+- **Revert** brings back the version before the last import.
+- **What a profile never carries:** tokens, cookies, personal links, local paths, hooks or commands.
+  Unknown fields and secret-looking values (`token`, `password`…) are dropped on import, and the preview
+  says so. URLs that are not http(s) are skipped.
+
+```json
+{
+  "kind": "viperterm-profile", "format": 1, "id": "payments", "name": "Payments team", "revision": 3,
+  "environments": {
+    "list": [{ "name": "dev", "vars": { "argo": "https://argo.example.com" } }, { "name": "prod", "vars": { "argo": "https://argo-prod.example.com" } }],
+    "components": [{ "name": "payments-api", "envs": ["dev", "prod"] }],
+    "links": [{ "name": "Argo CD", "url": "{argo}/applications/{env}-{component}" }]
+  },
+  "links": [{ "name": "Team board", "url": "https://jira.example.com/board/1" }]
+}
+```
+
+Raise `revision` when you change the file, so colleagues see "revision 3 → 4" in the preview.
+
+### Open in another terminal
+
+⌥⌘T, *Open this folder in Terminal* in the palette, or `vt term` opens the tab's folder in another terminal
+app. It opens a window there and runs nothing. Pick the app with `"externalTerminal"`: `Terminal`, `iTerm`,
+`Ghostty`, `Warp` or another installed app.
 
 ### Links and learning
 
@@ -232,12 +276,21 @@ the [Speedx offline install](https://github.com/nokibuzz/speedx/blob/main/SETUP.
 The inbox panel runs `dev-inbox events --initial` and only reads its output. It never changes Dev Inbox
 state.
 
-1. Install Dev Inbox once:
-   `git clone https://github.com/nokibuzz/dev-inbox.git && cd dev-inbox && npm ci && npm run build && npm link`
-2. Open the panel (⌘I) and click **Setup**. The wizard opens in a new tab. Connect the sources you can access,
-   for example GitLab and Jira, and turn off the rest: `dev-inbox source argocd off`.
-3. **Doctor** shows what works.
+1. Install the tested Dev Inbox once (Node 22 or newer; no global `npm link` needed):
+   ```bash
+   git clone --branch v0.2.0 https://github.com/nokibuzz/dev-inbox.git ~/dev-inbox
+   cd ~/dev-inbox && npm ci && npm run build
+   ```
+2. Open the panel (⌘I). If ViperTerm does not find it, click **Find Dev Inbox** and **Use**. You never edit
+   JSON for this. A hand edit of `settings.json` also applies at once.
+3. Click **Setup**. The wizard opens in a new tab. For a source you set up before it asks: keep, reconfigure
+   or turn off. Leave a token empty and it offers to set that source up later, so it stays off.
+4. **Doctor** connects to each source and runs one real read-only query. "Connected" alone is not enough: a
+   server can list its tools and still refuse every query (for example a 401 from Jira).
 
+ViperTerm checks the Dev Inbox it runs (`dev-inbox version --json`). An older checkout without the
+`events`, `wizard` and `doctor` commands is named as such, with the command to update it. The panel counts
+as connected only after the first valid event, and a source whose queries fail shows a red line in the panel.
 Until real sources are connected, the panel shows Dev Inbox's synthetic data and says **SYNTHETIC DATA**.
 
 ### Shell integration
@@ -294,6 +347,9 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   "browserEnv": true,
   "skillPacks": ["nokibuzz/speedx"],
   "bookmarks": { "builtIn": true, "links": [] },
+  "profiles": [],
+  "activeProfile": "",
+  "externalTerminal": "Terminal",
   "notifyAfterSeconds": 15,
   "macOptionIsMeta": false,
   "restoreSession": true,
@@ -316,17 +372,19 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
 
 ## Tests
 
-- `npm test`: 38 unit tests. They cover the split layout, escape sequences, history parsing, environment
+- `npm test`: 49 unit tests. They cover the split layout, escape sequences, history parsing, environment
   templates, deploy detection, sign-in return, `vt` decoding, tab names, agents, skill packs, the quiz bank,
-  links and the snake game.
-- `VIPERTERM_SMOKE=<dir>`: a scripted run through the real app, with 48 checks and screenshots. The release
+  links, team profiles, the Dev Inbox version check and the snake game.
+- `VIPERTERM_SMOKE=<dir>`: a scripted run through the real app, with 57 checks and screenshots. The release
   notes give the result for the packaged app. The checks cover:
   - standard commands: echo, `false` (exit 1), `cd`, `ls | head`, unicode and emoji, 30,000 lines of output,
     `sleep 2`, git;
   - tab names for a running command, an idle git folder and an agent with its topic;
   - a stand-in agent detected as *working* and stopped with Ctrl+C (exit 130);
   - splits, a bell badge in a background pane, the *needs you* counter and ⌘J;
-  - copying the last command's output;
+  - copying the last command's output, and Shift+Enter sending a line feed;
+  - a team profile: components only in their environments, link actions and team links;
+  - an old Dev Inbox reported as too old, and the switch back to a working one;
   - the Links panel (built-in lists on and off, `vt link`) and the Guide's live checks;
   - the browser panel: `vt open` with a same-origin sign-in and with SSO, `$BROWSER`, and a web address typed
     in the palette;

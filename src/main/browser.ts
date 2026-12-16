@@ -1,5 +1,5 @@
 import { BrowserWindow, shell, WebContentsView } from 'electron';
-import { onRedirect, onSettled, startAuthReturn, type AuthReturnState } from '../shared/authReturn.js';
+import { externalTarget, onRedirect, onSettled, startAuthReturn, type AuthReturnState } from '../shared/authReturn.js';
 import type { Bounds, BrowserState } from '../shared/types.js';
 
 const PARTITION = 'persist:viperterm-browser';
@@ -14,6 +14,8 @@ export class SideBrowser {
   private visible = false;
   private auth?: AuthReturnState;
   private settleTimer?: NodeJS.Timeout;
+  /** The last main-frame load that failed, shown with "open elsewhere" actions. */
+  private error?: { url: string; code: number; text: string };
 
   constructor(private win: BrowserWindow) {}
 
@@ -23,9 +25,17 @@ export class SideBrowser {
     const wc = view.webContents;
     const send = () => {
       if (this.win.isDestroyed()) return;
-      const state: BrowserState = { url: wc.getURL(), title: wc.getTitle(), loading: wc.isLoading(), canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward() };
-      this.win.webContents.send('browser:state', state);
+      this.win.webContents.send('browser:state', this.state());
     };
+    wc.on('did-start-navigation', (_e, _url, _inPage, isMain) => {
+      if (isMain) this.error = undefined;
+    });
+    wc.on('did-fail-load', (_e, code, text, url, isMain) => {
+      // -3 is an aborted load (a redirect or a new navigation), not a failure.
+      if (!isMain || code === -3) return;
+      this.error = { url: externalTarget(this.auth, url, Date.now()), code, text };
+      send();
+    });
     for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated'] as const) wc.on(ev as 'did-start-loading', send);
     // After a sign-in, come back to the page you asked for (once), when the flow ends somewhere else.
     const settle = () => {
@@ -76,9 +86,20 @@ export class SideBrowser {
     void this.ensure().webContents.loadURL(url).catch(() => {});
   }
 
-  state(): BrowserState | undefined {
+  state(): BrowserState {
     const wc = this.view?.webContents;
-    return wc && { url: wc.getURL(), title: wc.getTitle(), loading: wc.isLoading(), canGoBack: wc.navigationHistory.canGoBack(), canGoForward: wc.navigationHistory.canGoForward() };
+    if (!wc) return { url: '', title: '', loading: false, canGoBack: false, canGoForward: false };
+    const url = wc.getURL();
+    const target = externalTarget(this.auth, url, Date.now());
+    return {
+      url,
+      title: wc.getTitle(),
+      loading: wc.isLoading(),
+      canGoBack: wc.navigationHistory.canGoBack(),
+      canGoForward: wc.navigationHistory.canGoForward(),
+      ...(target !== url ? { requested: target } : {}),
+      ...(this.error ? { error: this.error } : {}),
+    };
   }
 
   back(): void {
@@ -93,8 +114,10 @@ export class SideBrowser {
     this.view?.webContents.reload();
   }
 
+  /** Opens the page in the default browser; on a sign-in page, the page you asked for. */
   openExternal(): void {
-    const url = this.view?.webContents.getURL();
+    const s = this.state();
+    const url = s.error?.url ?? s.requested ?? s.url;
     if (url && isWeb(url)) void shell.openExternal(url);
   }
 

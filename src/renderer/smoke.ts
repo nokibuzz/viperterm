@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { TopicId } from '../shared/quiz.js';
 import { skillInstallCommand } from '../shared/tabs.js';
+import { applyProfile, parseProfile } from '../shared/profiles.js';
 import type { MenuAction, Settings } from '../shared/types.js';
 import { api } from './api.js';
 import type { InboxState } from './inbox.js';
@@ -178,6 +179,13 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('Ctrl+C stops it (exit 130)', stopped?.exit === 130, stopped?.exit);
     check('agent gone after it stops', await until(() => !p.agent, 5000), p.agent);
 
+    // Shift+Enter sends a line feed (a new line in Claude Code and Codex), Enter a carriage return.
+    api.ptyWrite(p.id, `clear; python3 -c "import sys,tty;tty.setraw(0);print('KEY', repr(sys.stdin.read(1)))"\r`);
+    await sleep(1200);
+    p.term.textarea?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', shiftKey: true, bubbles: true, cancelable: true }));
+    check('Shift+Enter sends a line feed, not Enter', await until(() => screen(p).includes("KEY '\\n'"), 4000), screen(p).split('\n').filter((l) => l.includes('KEY')));
+    await until(() => p.prompts.length > 0 && !p.current, 3000);
+
     // Splits and the bell in a pane you are not looking at.
     ctx().actions.current('split-right');
     const split = await until(() => ctx().terminals.all().length === 2 && ctx().terminals.all()[1].prompts.length > 0, 15000);
@@ -240,6 +248,25 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await api.smokeShot('guide');
     ctx().setSide(undefined);
 
+    // A team profile: components only in their environments, and the same actions on every link row.
+    ctx().saveSettings({
+      profiles: applyProfile([], parseProfile(JSON.stringify({ kind: 'viperterm-profile', format: 1, id: 'smoke-team', name: 'Smoke team', revision: 1, environments: { list: [{ name: 'us' }, { name: 'eu' }], components: [{ name: 'web-app', envs: ['us'] }, { name: 'batch-worker', envs: ['eu'] }], links: [{ name: 'App', url: `http://127.0.0.1:${port}/app/{component}?env={env}` }] }, links: [{ name: 'Team board', url: `http://127.0.0.1:${port}/app/teamboard` }] })).profile!),
+      activeProfile: 'smoke-team',
+    });
+    localStorage.setItem('env', 'us');
+    ctx().setSide('envs');
+    check('team profile is active in Envs', await until(() => (document.querySelector('[data-profile-select]') as HTMLSelectElement | null)?.value === 'smoke-team', 3000));
+    typeInto(document.querySelector('[data-component-input]'), 'batch-worker');
+    check('a component outside the environment says where it runs', await until(() => document.querySelector('[data-not-in-env]')?.textContent?.includes('eu'), 2000), document.querySelector('[data-not-in-env]')?.textContent);
+    typeInto(document.querySelector('[data-component-input]'), 'web-app');
+    check('link rows have open here / default browser / copy', await until(() => document.querySelectorAll('[data-env-link] [data-link-actions] button').length === 3, 2000));
+    (document.querySelector('[data-env-link] [data-link-actions] button[title="Copy link"]') as HTMLButtonElement | null)?.click();
+    check('copy link confirms', await until(() => document.querySelector('[data-toast]')?.textContent === 'Link copied', 2000));
+    ctx().setSide('links');
+    check('team links show while the profile is active', await until(() => document.querySelector('[data-links-group=team] .row-title')?.textContent === 'Team board', 2000));
+    ctx().saveSettings({ profiles: [], activeProfile: '' });
+    await sleep(300);
+
     // Environment links and the deploy offer.
     ctx().saveSettings({
       environments: { list: [{ name: 'staging' }, { name: 'prod' }], components: [{ name: 'payments' }], links: [{ name: 'App', url: `http://127.0.0.1:${port}/app/{component}?env={env}` }], deployCommands: ['echo deploy'], afterDeploy: 'ask' },
@@ -257,7 +284,18 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('vt sequence without the shell key is ignored', screen(p).includes("ignored a command without this shell's key") && !after?.url.includes('evil'), after?.url);
     check('activity lists every command', ctx().getActivity().length >= 12 && ctx().getActivity().some((a) => a.text === 'false' && a.exit === 1), ctx().getActivity().length);
 
-    if (api.smokeInbox) check('dev inbox panel has cards', await until(() => ctx().inboxRef.current.cards.size > 0, 20000), ctx().inboxRef.current.cards.size);
+    if (api.smokeInbox) {
+      check('dev inbox panel has cards', await until(() => ctx().inboxRef.current.cards.size > 0, 20000), ctx().inboxRef.current.cards.size);
+      check('dev inbox reports its version (ready event)', ctx().inboxRef.current.version, ctx().inboxRef.current.version);
+      // An old Dev Inbox (no version, events, wizard or doctor) is named as such, with how to fix it.
+      const good = (await api.settings()).devInbox.command;
+      await run(`printf '%s\\n' '#!/bin/sh' 'echo "TypeError [ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL]: Unexpected argument" >&2' 'exit 1' > /tmp/vtsmoke-bin/old-dev-inbox && chmod +x /tmp/vtsmoke-bin/old-dev-inbox`);
+      ctx().saveSettings({ devInbox: { enabled: true, command: '/tmp/vtsmoke-bin/old-dev-inbox' } });
+      ctx().setSide('inbox');
+      check('an old Dev Inbox is reported as too old, with Find', await until(() => document.querySelector('[data-inbox-setup=incompatible]') && document.querySelector('[data-inbox-find]'), 15000), (await api.inboxStatus()));
+      ctx().saveSettings({ devInbox: { enabled: true, command: good } });
+      check('back to the working Dev Inbox', await until(async () => (await api.inboxStatus()).state === 'running', 20000), await api.inboxStatus());
+    }
 
     // Looks: panels, themes and fun modes, each with a screenshot.
     await run('clear; ls -G / ; git -C /tmp/vtsmoke-repo status --short');

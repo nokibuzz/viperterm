@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { bookmarkGroups, type Bookmark, type BookmarkSettings } from '../shared/links.js';
+import { bookmarkGroups, DEV_INBOX_INSTALL, type Bookmark, type BookmarkSettings } from '../shared/links.js';
+import { LinkActions } from './SidePanel.js';
 import type { InboxStatus } from '../shared/types.js';
 import { api } from './api.js';
 
 /** Links panel: your quick links, then the built-in AI tools and learning lists (can be hidden). */
-export function LinksView({ bookmarks, open, currentPage }: { bookmarks: BookmarkSettings; open: (url: string, external: boolean) => void; currentPage?: { url: string; title: string } }) {
-  const groups = bookmarkGroups(bookmarks);
+export function LinksView({ bookmarks, team, teamName, open, currentPage }: { bookmarks: BookmarkSettings; team?: Bookmark[]; teamName?: string; open: (url: string, external: boolean) => void; currentPage?: { url: string; title: string } }) {
+  const groups = [...(team?.length ? [{ id: 'team' as const, title: `Team · ${teamName ?? 'profile'}`, items: team }] : []), ...bookmarkGroups(bookmarks)];
   const save = (b: BookmarkSettings) => void api.saveSettings({ bookmarks: b });
   const addCurrent = () => {
     if (!currentPage?.url || bookmarks.links.some((l) => l.url === currentPage.url)) return;
@@ -32,6 +33,7 @@ export function LinksView({ bookmarks, open, currentPage }: { bookmarks: Bookmar
                 <span className="row-title">{b.name}</span>
                 <span className="row-sub">{b.note ?? b.url.replace(/^https?:\/\//, '')}</span>
               </span>
+              <LinkActions url={b.url} onPanel={() => open(b.url, false)} onExternal={() => open(b.url, true)} />
               {g.id === 'mine' && (
                 <button
                   className="icon remove"
@@ -97,18 +99,24 @@ export function GuideView({ g, runInTab, insertEnvExample, installSkills, openVi
       id: 'notify',
       title: 'Agent notifications',
       state: 'info',
-      text: 'For a red "needs you" tab on permission prompts: in Claude Code run /config → Notifications → terminal bell. In Codex turn on tui.notifications in ~/.codex/config.toml.',
-      action: { label: copied === 'notify' ? 'Copied' : 'Copy Codex line', run: () => copy('notify', '[tui]\nnotifications = true') },
+      text: 'A red "needs you" tab when an agent asks for permission. Claude Code: /config → Notifications → terminal bell. Codex: add "notifications = true" under [tui] in ~/.codex/config.toml (if [tui] is there, add only that line), then restart the Codex tab. Dev Inbox hooks (Setup wizard) are a separate step: they write ~/.codex/hooks.json; approve them once with /hooks in Codex.',
+      action: { label: copied === 'notify' ? 'Copied' : 'Copy Codex lines', run: () => copy('notify', '[tui]\nnotifications = true') },
     },
     {
       id: 'inbox',
       title: 'Dev Inbox',
       state: inboxOk ? 'ok' : 'todo',
       text: inboxOk
-        ? 'Running. Click Setup in the Inbox panel to connect GitLab or Jira; it shows synthetic data until then.'
+        ? `Running${g.inbox.state === 'running' && g.inbox.version ? ` (dev-inbox ${g.inbox.version})` : ''}. Setup connects GitLab or Jira; until then it shows synthetic data. Doctor tests each source with a real query.`
         : g.inbox.state === 'off'
           ? 'Turned off in settings.'
-          : 'Not found. Install it once: git clone https://github.com/nokibuzz/dev-inbox && cd dev-inbox && npm ci && npm run build && npm link',
+          : g.inbox.state === 'incompatible'
+            ? `Too old for ViperTerm: ${g.inbox.detail}`
+            : g.inbox.state === 'starting'
+              ? 'Starting…'
+              : g.inbox.state === 'error'
+                ? `Stopped: ${g.inbox.detail}`
+                : `Not found. Open the Inbox panel and click "Find Dev Inbox", or install it once: ${DEV_INBOX_INSTALL.replace('\n', ' && ')}`,
       action: inboxOk ? { label: 'Setup wizard', run: () => runInTab(`${g.inboxCommand ?? 'dev-inbox'} wizard`) } : { label: 'Open Inbox panel', run: () => openView('inbox') },
     },
     {

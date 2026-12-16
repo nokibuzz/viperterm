@@ -1,6 +1,6 @@
-import { app, BrowserWindow, ipcMain, Menu, Notification, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { dedupeNewestFirst, parseHistory } from '../shared/osc.js';
@@ -135,11 +135,39 @@ function registerIpc(): void {
   handle('settings:save', (_e, patch: Partial<Settings>) => {
     const devInboxBefore = JSON.stringify(settings.devInbox);
     settings = mergeSettings(settings, patch);
+    ownWrite = Date.now();
     writeSettings(settingsFile(), settings);
     broadcast('settings', settings);
     if (JSON.stringify(settings.devInbox) !== devInboxBefore) inbox.restart();
     return settings;
   });
+
+  // Team profiles: read a file the user picks, or save one. Only JSON text crosses; the renderer checks it.
+  handle('profile:open', async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const r = await dialog.showOpenDialog(win!, { title: 'Import a team profile', filters: [{ name: 'ViperTerm profile', extensions: ['json'] }], properties: ['openFile'] });
+    const file = r.filePaths[0];
+    if (r.canceled || !file) return undefined;
+    if (statSync(file).size > 2_000_000) return { file, text: '', error: 'File is larger than 2 MB: not a profile.' };
+    return { file, text: readFileSync(file, 'utf8') };
+  });
+  handle('profile:save', async (e, name: string, text: string) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const r = await dialog.showSaveDialog(win!, { title: 'Export the team profile', defaultPath: join(app.getPath('documents'), `${name.replace(/[^\w.-]/g, '-')}.viperterm-profile.json`), filters: [{ name: 'ViperTerm profile', extensions: ['json'] }] });
+    if (r.canceled || !r.filePath) return undefined;
+    writeFileSync(r.filePath, text);
+    return r.filePath;
+  });
+
+  // The tab's folder in another terminal app. Opens a window there; it never runs a command.
+  handle('terminal:external', (_e, cwd: string) => {
+    if (!cwd || !existsSync(cwd) || !statSync(cwd).isDirectory()) return { ok: false, error: 'This tab has no folder yet.' };
+    return new Promise((resolve) => {
+      execFile('open', ['-a', settings.externalTerminal, cwd], (err) => resolve(err ? { ok: false, error: `Could not open ${settings.externalTerminal}: set "externalTerminal" in settings to an installed app.` } : { ok: true }));
+    });
+  });
+
+  handle('inbox:find', () => inbox.find());
   on('settings:open', () => openSettings());
 
   handle('pty:create', (e, req: PtyCreate) => {
@@ -208,6 +236,7 @@ function registerIpc(): void {
   handle('inbox:command', () => inbox.command ?? inbox.resolve());
   handle('inbox:log', () => inboxLog);
   on('inbox:restart', () => {
+    reloadSettingsFromDisk();
     inboxLog.length = 0;
     inbox.restart();
   });
@@ -257,6 +286,36 @@ function gitInfo(cwd: string): Promise<GitInfo> {
 
 let smokePort: number | undefined;
 
+/** Our own writes, so the file watcher does not reload what we just saved. */
+let ownWrite = 0;
+
+/** A hand edit of settings.json applies at once: no restart. */
+function reloadSettingsFromDisk(): void {
+  const next = readSettings(settingsFile());
+  if (JSON.stringify(next) === JSON.stringify(settings)) return;
+  const devInboxBefore = JSON.stringify(settings.devInbox);
+  settings = next;
+  broadcast('settings', settings);
+  if (JSON.stringify(settings.devInbox) !== devInboxBefore) {
+    inboxLog.length = 0;
+    inbox.restart();
+  }
+}
+
+function watchSettings(): void {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    mkdirSync(dataDir(), { recursive: true });
+    watch(dataDir(), (_ev, name) => {
+      if (name !== 'settings.json' || Date.now() - ownWrite < 1000) return;
+      clearTimeout(timer);
+      timer = setTimeout(reloadSettingsFromDisk, 300);
+    });
+  } catch {
+    // no watcher: edits apply on ↻ or the next start
+  }
+}
+
 function openSettings(): void {
   if (!existsSync(settingsFile())) writeSettings(settingsFile(), settings);
   void shell.openPath(settingsFile());
@@ -268,6 +327,7 @@ app.whenReady().then(async () => {
   installIntegration(integrationDir());
   appHistory = readJson<string[]>(historyFile()) ?? [];
   registerIpc();
+  watchSettings();
   Menu.setApplicationMenu(buildMenu({ newWindow: () => createWindow(), openSettings }));
   createWindow();
   inbox.start();

@@ -48,6 +48,10 @@ const api: ViperApi & SmokeApi = {
   inboxCommand: () => ipcRenderer.invoke('inbox:command'),
   inboxLog: () => ipcRenderer.invoke('inbox:log'),
   inboxRestart: () => ipcRenderer.send('inbox:restart'),
+  inboxFind: () => ipcRenderer.invoke('inbox:find'),
+  profileOpen: () => ipcRenderer.invoke('profile:open'),
+  profileSave: (name, text) => ipcRenderer.invoke('profile:save', name, text),
+  externalTerminal: (cwd) => ipcRenderer.invoke('terminal:external', cwd),
   onInboxEvent: listen('inbox:event'),
   onInboxStatus: listen('inbox:status'),
 

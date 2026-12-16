@@ -1,4 +1,4 @@
-import type { InboxEvent } from '../shared/types.js';
+import type { InboxEvent, InboxSourceHealth } from '../shared/types.js';
 
 export interface InboxCard {
   id: string;
@@ -27,9 +27,14 @@ export interface InboxSession {
 export interface InboxState {
   cards: Map<string, InboxCard>;
   sessions: Map<string, InboxSession>;
+  /** Health of each source (GitLab, Jira…): a failing query shows here even when other sources work. */
+  sources: Map<string, InboxSourceHealth>;
+  /** From the stream's first line. */
+  version?: string;
+  synthetic?: boolean;
 }
 
-export const emptyInbox = (): InboxState => ({ cards: new Map(), sessions: new Map() });
+export const emptyInbox = (): InboxState => ({ cards: new Map(), sessions: new Map(), sources: new Map() });
 
 /** Apply one Dev Inbox event. Returns a new state object (maps are copied only when touched). */
 export function applyEvent(state: InboxState, e: InboxEvent): InboxState {
@@ -57,7 +62,19 @@ export function applyEvent(state: InboxState, e: InboxEvent): InboxState {
       sessions.delete(e.id);
       return { ...state, sessions };
     }
+    case 'source': {
+      const sources = new Map(state.sources);
+      const { type: _t, ...h } = e;
+      sources.set(e.id, h);
+      return { ...state, sources };
+    }
+    case 'ready':
+      return { ...state, version: e.version, synthetic: e.synthetic };
+    default:
+      return state;
   }
 }
+
+export const failingSources = (state: InboxState) => [...state.sources.values()].filter((s) => !s.ok);
 
 export const needsYou = (state: InboxState) => [...state.cards.values()].filter((c) => c.bucket === 'now').length + [...state.sessions.values()].filter((s) => s.state === 'waiting' || s.state === 'failed').length;

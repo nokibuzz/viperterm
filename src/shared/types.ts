@@ -3,6 +3,7 @@
 import { DEFAULT_ENVS, type EnvSettings } from './envs.js';
 import { DEFAULT_BOOKMARKS, type BookmarkSettings } from './links.js';
 import { DEFAULT_SKILL_PACKS } from './tabs.js';
+import type { StoredProfile } from './profiles.js';
 
 export type ThemeName = 'viper' | 'daylight' | 'matrix';
 export type LinkTarget = 'browser' | 'external';
@@ -35,6 +36,12 @@ export interface Settings {
   backgroundArt: boolean;
   /** Environment links: open Argo CD, logs or the app for an environment and component (see README). */
   environments: EnvSettings;
+  /** Team profiles (⌘E → Import): shared environments, components, URL templates and team links. */
+  profiles: StoredProfile[];
+  /** The profile in use; empty: your own environments. A profile whose "folders" match the tab's folder wins. */
+  activeProfile: string;
+  /** App for "Open in external terminal": Terminal, iTerm, Ghostty, Warp… */
+  externalTerminal: string;
   devInbox: {
     enabled: boolean;
     /** How to run Dev Inbox, e.g. "dev-inbox" or "node /path/to/dev-inbox/dist/cli.js". Default: found on PATH. */
@@ -58,6 +65,9 @@ export const DEFAULT_SETTINGS: Settings = {
   restoreSession: true,
   backgroundArt: true,
   environments: DEFAULT_ENVS,
+  profiles: [],
+  activeProfile: '',
+  externalTerminal: 'Terminal',
   devInbox: { enabled: true },
 };
 
@@ -105,14 +115,36 @@ export type InboxEvent =
   | { type: 'session'; id: string; kind: string; tool: string; where: string; state: string; waitingFor?: string; detail?: string; exitCode?: number; at: string }
   | { type: 'session.end'; id: string; at: string }
   | { type: 'card.added' | 'card.changed'; id: string; bucket: 'now' | 'today' | 'digest'; rule: string; reason: string; title: string; ref?: string; url?: string; at: string; synthetic?: boolean }
-  | { type: 'card.removed'; id: string; title: string; at: string };
+  | { type: 'card.removed'; id: string; title: string; at: string }
+  | { type: 'ready'; id: string; version: string; protocol: number; synthetic: boolean; at: string }
+  | ({ type: 'source' } & InboxSourceHealth);
 
 export type InboxStatus =
   | { state: 'off' }
   | { state: 'missing'; detail: string }
   | { state: 'starting'; command: string }
-  | { state: 'running'; command: string }
+  | { state: 'running'; command: string; version?: string }
+  /** The command runs, but it is a Dev Inbox without the commands ViperTerm needs (an old checkout). */
+  | { state: 'incompatible'; command: string; detail: string; path?: string }
   | { state: 'error'; command: string; detail: string };
+
+/** A Dev Inbox found on this Mac, from "Find Dev Inbox". */
+export interface InboxCandidate {
+  command: string;
+  version?: string;
+  ok: boolean;
+  detail: string;
+}
+
+/** A source's health, from Dev Inbox's events stream. */
+export interface InboxSourceHealth {
+  id: string;
+  ok: boolean;
+  error?: string;
+  stale?: boolean;
+  items: number;
+  at: string;
+}
 
 export interface BrowserState {
   url: string;
@@ -120,6 +152,10 @@ export interface BrowserState {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** On a sign-in page: the page you asked for (used by "open in default browser" and "copy link"). */
+  requested?: string;
+  /** The page could not load. */
+  error?: { url: string; code: number; text: string };
 }
 
 export interface Bounds {
@@ -159,6 +195,7 @@ export type MenuAction =
   | 'toggle-guide'
   | 'next-attention'
   | 'copy-output'
+  | 'external-terminal'
   | `tab-${number}`;
 
 export interface ViperApi {
@@ -197,6 +234,10 @@ export interface ViperApi {
   inboxStatus(): Promise<InboxStatus>;
   inboxCommand(): Promise<string | undefined>;
   inboxRestart(): void;
+  inboxFind(): Promise<InboxCandidate[]>;
+  profileOpen(): Promise<{ file: string; text: string; error?: string } | undefined>;
+  profileSave(name: string, text: string): Promise<string | undefined>;
+  externalTerminal(cwd: string): Promise<{ ok: boolean; error?: string }>;
   onInboxEvent(cb: (e: InboxEvent) => void): () => void;
   onInboxStatus(cb: (s: InboxStatus) => void): () => void;
 

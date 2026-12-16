@@ -47,3 +47,16 @@ export function onRedirect(state: AuthReturnState | undefined, url: string): Aut
   if (!t || !u) return state;
   return u.origin !== t.origin || LOGIN_PATH.test(u.pathname) ? { ...state, leftForSignIn: true } : state;
 }
+
+/**
+ * The page to hand to another browser. On a sign-in page of a flow you started, that is the page you asked
+ * for: the sign-in URL itself is useless elsewhere, and the other browser has its own session.
+ */
+export function externalTarget(state: AuthReturnState | undefined, url: string, now: number): string {
+  if (!state || now - state.at > EXPIRE_MS) return url;
+  const t = parse(state.target);
+  const u = parse(url);
+  if (!t || !u) return url;
+  const onSignIn = u.origin !== t.origin || LOGIN_PATH.test(u.pathname);
+  return onSignIn ? state.target : url;
+}

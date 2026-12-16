@@ -205,3 +205,17 @@ kbd { font: 11px Menlo, monospace; border: 1px solid var(--border); border-radiu
 
 /* xterm.css paints the viewport black; with background art the terminal must be see-through. */
 [data-art='on'] .xterm .xterm-viewport, [data-art='on'] .xterm .xterm-screen, [data-art='on'] .xterm { background-color: transparent !important; }
+
+/* Team profiles and link actions */
+.profile-bar { display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
+.profile-bar select { background: var(--raised); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; max-width: 200px; }
+.profile-preview { border: 1px solid var(--accent); border-radius: 9px; padding: 8px 10px; background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.profile-preview h4 { margin: 0 0 4px; font-size: 13px; }
+.profile-preview ul { margin: 4px 0; padding-left: 18px; }
+.profile-preview .warn li { color: var(--muted); }
+.profile-preview .bad { color: var(--bad); }
+.link-actions { margin-left: auto; display: flex; gap: 2px; opacity: 0; flex: none; }
+.item-row:hover .link-actions { opacity: 0.85; }
+.link-actions button { padding: 0 5px; font-size: 12px; }
+.browser-error { margin: 6px 8px; }
+.item-row.stale { opacity: 0.6; }

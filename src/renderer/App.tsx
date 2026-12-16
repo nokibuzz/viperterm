@@ -6,6 +6,7 @@ import { agentMatchesTool, normalizeUrl } from '../shared/osc.js';
 import { findTopic, TOPICS, type TopicId } from '../shared/quiz.js';
 import { AGENT_LAUNCHERS, findAgent, skillInstallCommand, skillPackName } from '../shared/tabs.js';
 import { bookmarkGroups, findBookmark } from '../shared/links.js';
+import { effectiveEnvs, profileForFolder } from '../shared/profiles.js';
 import type { BrowserState, InboxStatus, LayoutNode, MenuAction, SavedSession, Settings, ThemeName } from '../shared/types.js';
 import { api } from './api.js';
 import { FindBar } from './FindBar.js';
@@ -183,6 +184,11 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     setToast(text);
     setTimeout(() => setToast((t) => (t === text ? undefined : t)), 1800);
   };
+  useEffect(() => {
+    const onToast = (e: Event) => flash(String((e as CustomEvent).detail));
+    window.addEventListener('vt-toast', onToast);
+    return () => window.removeEventListener('vt-toast', onToast);
+  }, []);
   /** ⌘J: the next pane that needs you (red first, then agents waiting for you, then failed commands). */
   const nextAttention = useCallback(() => {
     const rank = (p: TermPane) => ({ attention: 0, 'your-turn': 1, failed: 2 } as Record<string, number>)[p.status()] ?? 9;
@@ -226,13 +232,23 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   }, [terminals, focusPane]);
 
   // ---- environment links ----
-  const envs = settings.environments;
+  // A team profile whose "folders" match this tab's folder wins; else the one you picked; else your own.
+  const activeProfile = profileForFolder(settings.profiles, activePane?.cwd) ?? settings.profiles.find((x) => x.id === settings.activeProfile);
+  const envs = effectiveEnvs(settings.environments, activeProfile);
+  const teamLinks = activeProfile?.links ?? [];
   const guessFor = (p?: TermPane) => guessComponent(envs, [p?.git.root, p?.cwd]);
-  const openEnvLink = useCallback((l: ResolvedLink) => {
+  const openEnvLink = useCallback((l: ResolvedLink, where?: 'panel' | 'external') => {
     localStorage.setItem('env', l.env);
+    const target = where ?? l.open ?? (settings.links === 'external' ? 'external' : 'panel');
+    if (target === 'external') return api.openExternal(l.url);
     setSide('browser');
     api.browserNavigate(l.url);
-  }, []);
+  }, [settings.links]);
+  /** The tab's folder in your other terminal (Terminal, iTerm, Ghostty…). Opens a window; runs nothing. */
+  const openExternalTerminal = async (p?: TermPane) => {
+    const r = await api.externalTerminal(p?.cwd ?? '');
+    flash(r.ok ? `Opened ${p?.cwd?.replace(api.home, '~')} in ${settings.externalTerminal}` : (r.error ?? 'Could not open the terminal.'));
+  };
   const insertEnvExample = () =>
     saveSettings({
       environments: {
@@ -288,7 +304,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         return startAgent(a.bin, pane?.cwd);
       }
       case 'link': {
-        const b = rest.length ? findBookmark(settings.bookmarks, rest.join(' ')) : undefined;
+        const b = rest.length ? findBookmark({ ...settings.bookmarks, links: [...settings.bookmarks.links, ...teamLinks] }, rest.join(' ')) : undefined;
         if (!b) {
           setSide('links');
           return rest.length ? say(id, `viperterm: no link matches "${rest.join(' ')}". The Links panel lists them.`, true) : undefined;
@@ -296,6 +312,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         say(id, `→ ${b.name}: ${b.url}`);
         return openBookmark(b.url, false);
       }
+      case 'term':
+        return void openExternalTerminal(pane);
       case 'guide':
         return setSide('guide');
       case 'skills':
@@ -498,6 +516,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         return toggleSide('guide');
       case 'next-attention':
         return nextAttention();
+      case 'external-terminal':
+        return void openExternalTerminal(pane);
       case 'copy-output':
         return copyOutput(pane);
       case 'close':
@@ -594,7 +614,11 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     { id: 'toggle-guide', label: 'Guide: what ViperTerm needs', hint: '⇧⌘G', run: () => toggleSide('guide') },
     { id: 'next-attention', label: 'Next tab that needs you', hint: '⌘J', run: nextAttention },
     { id: 'copy-output', label: 'Copy the last command output', hint: '⌥⌘C', run: () => copyOutput(activePane) },
+    { id: 'external-terminal', label: `Open this folder in ${settings.externalTerminal}`, hint: '⌥⌘T', run: () => void openExternalTerminal(activePane) },
+    ...settings.profiles.map((x) => ({ id: `profile-${x.id}`, label: `Team profile: ${x.name}${x.id === settings.activeProfile ? ' (active)' : ''}`, hint: 'environments', run: () => saveSettings({ activeProfile: x.id }) })),
+    ...(settings.profiles.length ? [{ id: 'profile-own', label: 'Team profile: my own environments', hint: 'environments', run: () => saveSettings({ activeProfile: '' }) }] : []),
     { id: 'learning', label: `Learning lists: ${settings.bookmarks.builtIn ? 'shown → hide' : 'hidden → show'}`, run: () => saveSettings({ bookmarks: { ...settings.bookmarks, builtIn: !settings.bookmarks.builtIn } }) },
+    ...teamLinks.map((b) => ({ id: `bm-team-${b.url}`, label: `Link: ${b.name}`, hint: activeProfile?.name ?? 'team', run: () => openBookmark(b.url, false) })),
     ...bookmarkGroups(settings.bookmarks).flatMap((g) => g.items.map((b) => ({ id: `bm-${g.id}-${b.url}`, label: `Link: ${b.name}`, hint: g.title, run: () => openBookmark(b.url, false) }))),
     { id: 'skills', label: `Agent skills: install or update ${settings.skillPacks.map(skillPackName).join(', ') || '(none set)'}`, hint: 'Claude Code, Codex, Cursor', run: () => installSkills(settings.skillPacks) },
     { id: 'snake', label: '/snake', hint: 'the viper mini game', run: () => setGame('snake') },
@@ -749,6 +773,10 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
             guessComponent={guessFor(activePane)}
             openEnvLink={openEnvLink}
             insertEnvExample={insertEnvExample}
+            settings={settings}
+            activeProfile={activeProfile}
+            teamLinks={teamLinks}
+            teamName={activeProfile?.name}
             bookmarks={settings.bookmarks}
             openLink={openBookmark}
             installSkills={() => installSkills(settings.skillPacks)}

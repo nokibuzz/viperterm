@@ -11,6 +11,8 @@ export interface EnvDef {
 export interface ComponentDef {
   name: string;
   vars?: Record<string, string>;
+  /** Environments this component runs in. Default: all. */
+  envs?: string[];
 }
 export interface LinkDef {
   name: string;
@@ -18,6 +20,10 @@ export interface LinkDef {
   url: string;
   /** Only for these environments. Default: all. */
   envs?: string[];
+  /** Only for these components. Default: all. */
+  components?: string[];
+  /** Where the link opens: the browser panel or your default browser. Default: the "links" setting. */
+  open?: 'panel' | 'external';
 }
 export interface EnvSettings {
   list: EnvDef[];
@@ -37,6 +43,8 @@ export const DEFAULT_ENVS: EnvSettings = {
   afterDeploy: 'ask',
 };
 
+const strings = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : undefined);
+
 const asList = <T extends { name: string }>(items: (T | string)[] | undefined): T[] => (items ?? []).map((i) => (typeof i === 'string' ? ({ name: i } as T) : i)).filter((i) => i && typeof i.name === 'string' && i.name.trim());
 
 /** Accepts the short form too: "list": ["dev", "prod"], "components": ["payments-api"]. */
@@ -44,8 +52,12 @@ export function normalizeEnvs(raw: Partial<Record<keyof EnvSettings, unknown>> |
   const r = raw ?? {};
   return {
     list: asList<EnvDef>(r.list as (EnvDef | string)[]),
-    components: asList<ComponentDef>(r.components as (ComponentDef | string)[]),
-    links: Array.isArray(r.links) ? (r.links as LinkDef[]).filter((l) => l && typeof l.name === 'string' && typeof l.url === 'string') : [],
+    components: asList<ComponentDef>(r.components as (ComponentDef | string)[]).map((c) => ({ ...c, envs: strings(c.envs) })),
+    links: Array.isArray(r.links)
+      ? (r.links as LinkDef[])
+          .filter((l) => l && typeof l.name === 'string' && typeof l.url === 'string')
+          .map((l) => ({ ...l, envs: strings(l.envs), components: strings(l.components), open: l.open === 'external' || l.open === 'panel' ? l.open : undefined }))
+      : [],
     deployCommands: Array.isArray(r.deployCommands) ? (r.deployCommands as string[]).filter((c) => typeof c === 'string' && c.trim()) : DEFAULT_ENVS.deployCommands,
     afterDeploy: r.afterDeploy === 'open' || r.afterDeploy === 'off' ? r.afterDeploy : 'ask',
   };
@@ -57,6 +69,8 @@ export function normalizeEnvs(raw: Partial<Record<keyof EnvSettings, unknown>> |
  */
 export function expandLink(link: LinkDef, env: EnvDef, component: ComponentDef | undefined): string | undefined {
   if (link.envs?.length && !link.envs.includes(env.name)) return undefined;
+  if (link.components?.length && (!component || !link.components.includes(component.name))) return undefined;
+  if (component && !runsIn(component, env.name)) return undefined;
   const values: Record<string, string> = { ...(env.vars ?? {}), ...(component?.vars ?? {}), env: encodeURIComponent(env.name) };
   if (component) values.component = encodeURIComponent(component.name);
   let missing = false;
@@ -71,11 +85,22 @@ export function expandLink(link: LinkDef, env: EnvDef, component: ComponentDef |
   return url;
 }
 
+/** Whether a component runs in an environment (no "envs" list: everywhere). */
+export function runsIn(component: ComponentDef, envName: string): boolean {
+  return !component.envs?.length || component.envs.includes(envName);
+}
+
+/** The components you can pick for an environment. */
+export function componentsFor(s: EnvSettings, envName: string): ComponentDef[] {
+  return s.components.filter((c) => runsIn(c, envName));
+}
+
 export interface ResolvedLink {
   name: string;
   url: string;
   env: string;
   component?: string;
+  open?: 'panel' | 'external';
 }
 
 export function linksFor(s: EnvSettings, envName: string, componentName?: string): ResolvedLink[] {
@@ -84,7 +109,7 @@ export function linksFor(s: EnvSettings, envName: string, componentName?: string
   const component = componentName ? (s.components.find((c) => c.name === componentName) ?? { name: componentName }) : undefined;
   return s.links.flatMap((l) => {
     const url = expandLink(l, env, component);
-    return url ? [{ name: l.name, url, env: env.name, component: component?.name }] : [];
+    return url ? [{ name: l.name, url, env: env.name, component: component?.name, ...(l.open ? { open: l.open } : {}) }] : [];
   });
 }
 
