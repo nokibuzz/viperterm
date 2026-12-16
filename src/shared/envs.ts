@@ -45,7 +45,7 @@ export const DEFAULT_ENVS: EnvSettings = {
 
 const strings = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : undefined);
 
-const asList = <T extends { name: string }>(items: (T | string)[] | undefined): T[] => (items ?? []).map((i) => (typeof i === 'string' ? ({ name: i } as T) : i)).filter((i) => i && typeof i.name === 'string' && i.name.trim());
+const asList = <T extends { name: string }>(items: (T | string)[] | undefined): T[] => (Array.isArray(items) ? items : []).map((i) => (typeof i === 'string' ? ({ name: i } as T) : i)).filter((i) => i && typeof i.name === 'string' && i.name.trim());
 
 /** Accepts the short form too: "list": ["dev", "prod"], "components": ["payments-api"]. */
 export function normalizeEnvs(raw: Partial<Record<keyof EnvSettings, unknown>> | undefined): EnvSettings {

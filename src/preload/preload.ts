@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { SmokeApi, ViperApi } from '../shared/types.js';
 
 /** The only bridge between the page and Node: named calls, no raw ipcRenderer. */
@@ -42,6 +42,13 @@ const api: ViperApi & SmokeApi = {
   onFocusPane: listen('focus-pane'),
   setBadge: (count) => ipcRenderer.send('badge', count),
   openExternal: (url) => ipcRenderer.send('open-external', url),
+  pathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return '';
+    }
+  },
   onMenu: listen('menu'),
 
   inboxStatus: () => ipcRenderer.invoke('inbox:status'),

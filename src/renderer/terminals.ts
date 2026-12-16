@@ -8,6 +8,7 @@ import { tabTitle, type TabTitle } from '../shared/tabs.js';
 import { agentOf, commandName, isShell, parseNotify, parseOsc133, parseOsc7, parseViperOsc, VIPER_OSC } from '../shared/osc.js';
 import type { GitInfo, PtyForeground, Settings } from '../shared/types.js';
 import { api } from './api.js';
+import { dropText, pathsFromUriList } from '../shared/drop.js';
 import { terminalTheme, THEMES } from './themes.js';
 
 export type PaneStatus = 'idle' | 'running' | 'working' | 'your-turn' | 'attention' | 'done' | 'failed' | 'exited';
@@ -74,6 +75,7 @@ export class TermPane {
     this.cwd = opts.cwd;
     this.pendingInput = opts.input;
     this.el.className = 'term-host';
+    this.acceptDrops();
     this.term = new Terminal({
       allowProposedApi: true,
       fontFamily: settings.fontFamily,
@@ -167,6 +169,30 @@ export class TermPane {
         return false;
       }
       return true;
+    });
+  }
+
+  /** Drop files or folders from Finder: their escaped paths are typed at the cursor (an agent attaches them). */
+  private acceptDrops(): void {
+    const carries = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].some((t) => t === 'Files' || t === 'text/uri-list' || t === 'text/plain');
+    this.el.addEventListener('dragover', (e) => {
+      if (!carries(e)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = 'copy';
+      this.el.classList.add('drop-target');
+    });
+    this.el.addEventListener('dragleave', () => this.el.classList.remove('drop-target'));
+    this.el.addEventListener('drop', (e) => {
+      this.el.classList.remove('drop-target');
+      const dt = e.dataTransfer;
+      if (!dt) return;
+      e.preventDefault();
+      let paths = [...dt.files].map((f) => api.pathForFile(f)).filter(Boolean);
+      if (!paths.length) paths = pathsFromUriList(dt.getData('text/uri-list'));
+      const text = paths.length ? dropText(paths) : dt.getData('text/plain');
+      if (!text) return;
+      this.term.paste(text);
+      this.term.focus();
     });
   }
 

@@ -197,6 +197,19 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     const enter = await pressed(2, []);
     check('Enter (real key press) sends only a carriage return', enter.endsWith("b'\\r'"), enter);
 
+    // Dropping a folder from Finder types its escaped path at the cursor (an agent then attaches it).
+    api.ptyWrite(p.id, `clear; python3 -c "import sys,tty,select,os;tty.setraw(0);b=os.read(0,64);r=select.select([0],[],[],0.8)[0];b+=os.read(0,64) if r else b'';print('DROP',repr(b))"\r`);
+    await sleep(1200);
+    const dt = new DataTransfer();
+    dt.setData('text/uri-list', 'file:///tmp/vtsmoke%20drop/retest%20(1)');
+    p.el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    const highlighted = p.el.classList.contains('drop-target');
+    p.el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    await until(() => screen(p).includes('DROP '), 4000);
+    const dropped = (screen(p).split('\n').find((l) => l.includes('DROP ')) ?? '').trim();
+    check('dropping a folder types its escaped path', highlighted && dropped.endsWith("b'/tmp/vtsmoke\\\\ drop/retest\\\\ \\\\(1\\\\) '"), { highlighted, dropped });
+    await until(() => p.prompts.length > 0 && !p.current, 3000);
+
     // Splits and the bell in a pane you are not looking at.
     ctx().actions.current('split-right');
     const split = await until(() => ctx().terminals.all().length === 2 && ctx().terminals.all()[1].prompts.length > 0, 15000);
@@ -309,6 +322,12 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
       ctx().saveSettings({ devInbox: { enabled: true, command: '/tmp/vtsmoke-bin/old-dev-inbox' } });
       ctx().setSide('inbox');
       check('an old Dev Inbox is reported as too old, with Find', await until(() => document.querySelector('[data-inbox-setup=incompatible]') && document.querySelector('[data-inbox-find]'), 15000), (await api.inboxStatus()));
+      // A Dev Inbox that answers the version check but sends an event type ViperTerm does not know is not "running".
+      await run(`printf '%s\\n' '#!/bin/sh' 'if [ "$1" = version ]; then echo "{\\"name\\":\\"dev-inbox\\",\\"version\\":\\"9.9.9\\",\\"commands\\":[\\"events\\",\\"wizard\\",\\"doctor\\"]}"; exit 0; fi' 'echo starting up' 'echo "{\\"type\\":\\"hello\\",\\"id\\":\\"x\\"}"' 'sleep 30' > /tmp/vtsmoke-bin/odd-dev-inbox && chmod +x /tmp/vtsmoke-bin/odd-dev-inbox`);
+      ctx().saveSettings({ devInbox: { enabled: true, command: '/tmp/vtsmoke-bin/odd-dev-inbox' } });
+      await sleep(6000);
+      const odd = await api.inboxStatus();
+      check('an unknown event type does not count as connected', odd.state === 'starting', odd);
       ctx().saveSettings({ devInbox: { enabled: true, command: good } });
       check('back to the working Dev Inbox', await until(async () => (await api.inboxStatus()).state === 'running', 20000), await api.inboxStatus());
     }

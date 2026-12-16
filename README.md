@@ -41,7 +41,10 @@ curl -fsSL https://raw.githubusercontent.com/nokibuzz/viperterm/main/install.sh 
 ```
 
 The script downloads the latest release, copies ViperTerm to Applications and opens it. Run it again to
-update. It is short: [read it first](install.sh) if you like.
+update. It is short: [read it first](install.sh) if you like. For one exact version (a check, or going
+back), add `VIPERTERM_VERSION`: `curl -fsSL …/install.sh | VIPERTERM_VERSION=0.5.0 bash`. Settings stay
+in `~/Library/Application Support/ViperTerm/` either way; an older version shows themes it does not know
+as *viper*.
 
 **Or by hand:** download `ViperTerm-<version>-universal.dmg` from
 [Releases](https://github.com/nokibuzz/viperterm/releases) and drag ViperTerm to Applications.
@@ -86,6 +89,7 @@ The first time, ViperTerm opens the [Guide](#guide) and offers to install the
 | ⌥⌘C | Copy the output of the last command |
 | ⌥⌘O | Open the browser panel page in your default browser |
 | ⇧↩ | New line in Claude Code, Codex and other agents (sends a line feed) |
+| drag a file | Drop files or folders from Finder on a terminal: their paths are typed at the cursor, escaped. Claude Code and Codex attach a dropped image. |
 | ⌘I / ⌘B / ⌘E / ⇧⌘A | Inbox / browser / environments / activity panel |
 | ⇧⌘L / ⇧⌘G | Links and learning / Guide |
 | ⌘= ⌘- ⌘0 | Text size |
@@ -203,9 +207,13 @@ colleague is set up in a minute, without editing settings.
 - **Switch:** the menu in the Envs panel, or *Team profile* in the palette. Your own environments stay as
   they are. A profile with `"folders": ["payments-"]` is picked automatically in tabs whose folder matches.
 - **Revert** brings back the version before the last import.
-- **What a profile never carries:** tokens, cookies, personal links, local paths, hooks or commands.
-  Unknown fields and secret-looking values (`token`, `password`…) are dropped on import, and the preview
-  says so. URLs that are not http(s) are skipped.
+- **What a profile never carries:** tokens, cookies, personal links, local paths, hooks, commands or deploy
+  patterns (`deployCommands`, `afterDeploy` stay your own settings). Unknown fields and secret-looking
+  values (`token`, `password`…) are dropped on import, and the preview says so. URLs that are not http(s)
+  are skipped. A field with the wrong type (for example an object where a list belongs) stops the import
+  with its name, and you can pick another file.
+- **The preview shows every change that applies**, folder rules and the name included. Importing the same
+  file again changes nothing and keeps your Revert point.
 
 ```json
 {
@@ -281,16 +289,26 @@ state.
    git clone --branch v0.2.0 https://github.com/nokibuzz/dev-inbox.git ~/dev-inbox
    cd ~/dev-inbox && npm ci && npm run build
    ```
+   **Already have `~/dev-inbox`** (main, or an older tag)? Move it to the tested tag; this is also how you
+   update to a later tag:
+   ```bash
+   cd ~/dev-inbox && git fetch --tags origin && git checkout v0.2.0 && npm ci && npm run build
+   ```
+   The panel offers the same command (**Update to v0.2.0 in a tab**) when it finds an old checkout. `git pull`
+   does not work on a tag checkout. `npm link` is only needed to type `dev-inbox` in a shell yourself.
 2. Open the panel (⌘I). If ViperTerm does not find it, click **Find Dev Inbox** and **Use**. You never edit
    JSON for this. A hand edit of `settings.json` also applies at once.
 3. Click **Setup**. The wizard opens in a new tab. For a source you set up before it asks: keep, reconfigure
    or turn off. Leave a token empty and it offers to set that source up later, so it stays off.
 4. **Doctor** connects to each source and runs one real read-only query. "Connected" alone is not enough: a
-   server can list its tools and still refuse every query (for example a 401 from Jira).
+   server can list its tools and still refuse every query (for example a 401 from Jira). **Copy report**
+   runs `doctor --copy`: the same report without hosts, e-mails, tokens or your home path, copied for a bug
+   report.
 
 ViperTerm checks the Dev Inbox it runs (`dev-inbox version --json`). An older checkout without the
 `events`, `wizard` and `doctor` commands is named as such, with the command to update it. The panel counts
-as connected only after the first valid event, and a source whose queries fail shows a red line in the panel.
+as connected only after the first valid event of a type it knows (`ready`, `session`, `card.*`, `source`,
+with their required fields), and a source whose queries fail shows a red line in the panel.
 Until real sources are connected, the panel shows Dev Inbox's synthetic data and says **SYNTHETIC DATA**.
 
 ### Shell integration
@@ -373,10 +391,10 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
 
 ## Tests
 
-- `npm test`: 49 unit tests. They cover the split layout, escape sequences, history parsing, environment
+- `npm test`: 59 unit tests. They cover the split layout, escape sequences, history parsing, environment
   templates, deploy detection, sign-in return, `vt` decoding, tab names, agents, skill packs, the quiz bank,
   links, team profiles, the Dev Inbox version check and the snake game.
-- `VIPERTERM_SMOKE=<dir>`: a scripted run through the real app, with 57 checks and screenshots. The release
+- `VIPERTERM_SMOKE=<dir>`: a scripted run through the real app, with 63 checks and screenshots. The release
   notes give the result for the packaged app. The checks cover:
   - standard commands: echo, `false` (exit 1), `cd`, `ls | head`, unicode and emoji, 30,000 lines of output,
     `sleep 2`, git;
@@ -385,6 +403,7 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   - splits, a bell badge in a background pane, the *needs you* counter and ⌘J;
   - copying the last command's output, and Shift+Enter and Enter as real key presses (only a line feed, only a carriage return);
   - `vt ext` opening the default browser (recorded, not opened, during the run);
+  - a dropped folder typed as an escaped path, and an unknown Dev Inbox event not counting as connected;
   - a team profile: components only in their environments, link actions and team links;
   - an old Dev Inbox reported as too old, and the switch back to a working one;
   - the Links panel (built-in lists on and off, `vt link`) and the Guide's live checks;

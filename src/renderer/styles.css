@@ -219,3 +219,4 @@ kbd { font: 11px Menlo, monospace; border: 1px solid var(--border); border-radiu
 .link-actions button { padding: 0 5px; font-size: 12px; }
 .browser-error { margin: 6px 8px; }
 .item-row.stale { opacity: 0.6; }
+.term-host.drop-target { outline: 2px dashed var(--accent); outline-offset: -4px; }

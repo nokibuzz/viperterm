@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { componentsFor, linksFor, type EnvSettings, type ResolvedLink } from '../shared/envs.js';
 import { applyProfile, diffProfile, exportProfile, parseProfile, revertProfile, slug, type ParsedProfile, type StoredProfile } from '../shared/profiles.js';
-import { DEV_INBOX_INSTALL } from '../shared/links.js';
+import { DEV_INBOX_INSTALL, DEV_INBOX_REF, devInboxUpdate } from '../shared/links.js';
 import { normalizeUrl } from '../shared/osc.js';
 import type { BrowserState, InboxCandidate, InboxStatus, Settings } from '../shared/types.js';
 import { api } from './api.js';
@@ -110,6 +110,7 @@ function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSessi
       <button onClick={() => runInTab(cmd)} title="The full Dev Inbox in a new tab">Full inbox</button>
       <button onClick={() => runInTab(`${cmd} wizard`)} title="Connect GitLab, Jira and more">Setup</button>
       <button onClick={() => runInTab(`${cmd} doctor`)} title="What works and what to fix">Doctor</button>
+      <button onClick={() => runInTab(`${cmd} doctor --copy`)} title="Doctor report without hosts, e-mails, tokens or your home path, copied for a bug report">Copy report</button>
       <button onClick={() => api.inboxRestart()} title="Restart the event stream">↻</button>
     </div>
   );
@@ -121,8 +122,8 @@ function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSessi
       </div>
     );
   }
-  if (status.state === 'missing') return <InboxSetup detail={status.detail} />;
-  if (status.state === 'incompatible') return <InboxSetup detail={`${status.command}: ${status.detail}`} incompatible />;
+  if (status.state === 'missing') return <InboxSetup detail={status.detail} runInTab={runInTab} />;
+  if (status.state === 'incompatible') return <InboxSetup detail={`${status.command}: ${status.detail}`} incompatible path={status.path} runInTab={runInTab} />;
   const failing = failingSources(inbox);
   return (
     <div className="inbox">
@@ -186,7 +187,7 @@ function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSessi
 }
 
 /** Dev Inbox is missing or too old: find one on this Mac, type a command, or install it. No JSON editing. */
-function InboxSetup({ detail, incompatible }: { detail: string; incompatible?: boolean }) {
+function InboxSetup({ detail, incompatible, path, runInTab }: { detail: string; incompatible?: boolean; path?: string; runInTab: (cmd: string) => void }) {
   const [value, setValue] = useState('');
   const [found, setFound] = useState<InboxCandidate[]>();
   const [looking, setLooking] = useState(false);
@@ -200,6 +201,13 @@ function InboxSetup({ detail, incompatible }: { detail: string; incompatible?: b
     <div className="inbox empty-state" data-inbox-setup={incompatible ? 'incompatible' : 'missing'}>
       <h3>{incompatible ? 'Update Dev Inbox' : 'Connect Dev Inbox'}</h3>
       <p className={incompatible ? 'notice bad' : 'muted'}>{detail}</p>
+      {incompatible && path && (
+        <div className="inline-form">
+          <button onClick={() => runInTab(devInboxUpdate(path.replace(api.home, '~')))} data-inbox-update title={devInboxUpdate(path.replace(api.home, '~'))}>
+            Update to {DEV_INBOX_REF} in a tab
+          </button>
+        </div>
+      )}
       <div className="inline-form">
         <button onClick={find} disabled={looking} data-inbox-find>
           {looking ? 'Looking…' : 'Find Dev Inbox'}
@@ -223,8 +231,11 @@ function InboxSetup({ detail, incompatible }: { detail: string; incompatible?: b
           Use
         </button>
       </div>
+      <p className="muted small">Already have ~/dev-inbox from an older guide? Move it to {DEV_INBOX_REF} (works on main or an older tag):</p>
+      <pre>{devInboxUpdate()}</pre>
       <p className="muted small">Not installed yet? Run this once in a tab (Node 22 or newer):</p>
       <pre>{DEV_INBOX_INSTALL}</pre>
+      <p className="muted small">Then click Check again. ViperTerm runs it by its full path, so no npm link is needed.</p>
     </div>
   );
 }
@@ -495,17 +506,21 @@ function ProfileBar({ settings, active }: { settings: Settings; active?: StoredP
                     {line('Components', diff.components)}
                     {line('Link templates', diff.links)}
                     {line('Team links', diff.teamLinks)}
+                    {line('Folder rules (auto-pick)', diff.folders)}
+                    {diff.details.map((d) => <li key={d}>{d}</li>)}
                   </ul>
                 )}
                 {preview.parsed.warnings.length > 0 && (
                   <ul className="small warn">{preview.parsed.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
                 )}
-                <p className="muted small">Profiles carry no tokens, cookies, personal links or commands. Your own environments stay as they are.</p>
+                {p.folders?.length ? <p className="muted small">Picked automatically in folders containing: {p.folders.join(', ')}</p> : null}
+                <p className="muted small">Profiles carry no tokens, cookies, personal links, commands or deploy patterns. Your own environments and deploy settings stay as they are.</p>
               </>
             )
           )}
           <div className="inline-form">
-            {p && <button onClick={apply} data-profile-apply>{before ? 'Replace' : 'Add'} and use</button>}
+            {p && <button onClick={apply} data-profile-apply>{diff?.same ? 'Use it' : before ? 'Replace and use' : 'Add and use'}</button>}
+            {!p && <button onClick={importFile} data-profile-retry>Choose another file…</button>}
             <button onClick={() => setPreview(undefined)}>Cancel</button>
           </div>
         </div>

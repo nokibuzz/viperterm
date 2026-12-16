@@ -3,7 +3,8 @@
  * templates and team links in a minute. ⌘E → Import shows what changes before anything is applied.
  *
  * A profile only describes pages to open. It never carries tokens, cookies, personal bookmarks, local
- * paths, hooks or commands to run: unknown fields and secret-looking values are dropped on import.
+ * paths, hooks, commands or command patterns: unknown fields and secret-looking values are dropped on
+ * import. Deploy patterns ("deployCommands", "afterDeploy") stay personal settings.
  */
 import { normalizeEnvs, type ComponentDef, type EnvDef, type EnvSettings, type LinkDef } from './envs.js';
 import type { Bookmark } from './links.js';
@@ -20,7 +21,7 @@ export interface TeamProfile {
   /** Raise it when you change the profile, so colleagues see an update. */
   revision: number;
   description?: string;
-  environments: Pick<EnvSettings, 'list' | 'components' | 'links'> & Partial<Pick<EnvSettings, 'deployCommands' | 'afterDeploy'>>;
+  environments: Pick<EnvSettings, 'list' | 'components' | 'links'>;
   /** Team links, shown in the Links panel while the profile is active. */
   links?: Bookmark[];
   /** Folder name fragments that select this profile, e.g. ["payments-", "billing"]. */
@@ -41,7 +42,8 @@ export interface ParsedProfile {
 
 const SECRET = /token|secret|passw|cookie|session|api[-_]?key|auth|credential|bearer/i;
 const ALLOWED_TOP = new Set(['kind', 'format', 'id', 'name', 'revision', 'description', 'environments', 'links', 'folders', '$schema']);
-const ALLOWED_ENV = new Set(['list', 'components', 'links', 'deployCommands', 'afterDeploy']);
+const ALLOWED_ENV = new Set(['list', 'components', 'links']);
+const PERSONAL_ENV = new Set(['deployCommands', 'afterDeploy']);
 
 /** A URL template is valid when, with every {placeholder} filled, it is an http(s) address. */
 export function validTemplate(url: string): boolean {
@@ -83,8 +85,53 @@ const uniqueBy = <T>(items: T[], key: (t: T) => string, what: string, warnings: 
   });
 };
 
-/** Reads and checks a profile file. Errors stop the import; warnings are shown in the preview. */
+const kindOf = (v: unknown) => (Array.isArray(v) ? 'a list' : v === null ? 'null' : typeof v === 'object' ? 'an object' : `a ${typeof v}`);
+
+/** Field types, checked before anything is read: a wrong type gets an error that names the field. */
+function shapeErrors(raw: Record<string, unknown>): string[] {
+  const errors: string[] = [];
+  const want = (path: string, v: unknown, ok: boolean, what: string) => {
+    if (v !== undefined && !ok) errors.push(`"${path}" must be ${what}, not ${kindOf(v)}.`);
+  };
+  const isObj = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+  const named = (path: string, items: unknown, allowString: boolean) => {
+    if (!Array.isArray(items)) return;
+    items.forEach((it, i) => {
+      if (allowString && typeof it === 'string') return;
+      if (!isObj(it)) return errors.push(`"${path}[${i}]" must be ${allowString ? 'a name or ' : ''}an object, not ${kindOf(it)}.`);
+      const o = it as Record<string, unknown>;
+      if (typeof o.name !== 'string' || !o.name.trim()) errors.push(`"${path}[${i}].name" must be text.`);
+      want(`${path}[${i}].vars`, o.vars, isObj(o.vars), 'an object of text values');
+      for (const k of ['envs', 'components'] as const) want(`${path}[${i}].${k}`, o[k], Array.isArray(o[k]) && (o[k] as unknown[]).every((x) => typeof x === 'string'), 'a list of names');
+      if ('url' in o || path.endsWith('links')) want(`${path}[${i}].url`, o.url ?? null, typeof o.url === 'string', 'text');
+    });
+  };
+  want('environments', raw.environments, isObj(raw.environments), 'an object');
+  want('links', raw.links, Array.isArray(raw.links), 'a list');
+  want('folders', raw.folders, Array.isArray(raw.folders) && raw.folders.every((f) => typeof f === 'string'), 'a list of text');
+  want('description', raw.description, typeof raw.description === 'string', 'text');
+  want('revision', raw.revision, Number.isFinite(Number(raw.revision)), 'a number');
+  if (isObj(raw.environments)) {
+    const env = raw.environments as Record<string, unknown>;
+    for (const k of ['list', 'components', 'links']) want(`environments.${k}`, env[k], Array.isArray(env[k]), 'a list');
+    named('environments.list', env.list, true);
+    named('environments.components', env.components, true);
+    named('environments.links', env.links, false);
+  }
+  named('links', raw.links, false);
+  return errors;
+}
+
+/** Reads and checks a profile file. Errors stop the import; warnings are shown in the preview. Never throws. */
 export function parseProfile(text: string): ParsedProfile {
+  try {
+    return readProfile(text);
+  } catch (e) {
+    return { errors: [`Could not read this profile: ${(e as Error).message}. Check the field types against the README example.`], warnings: [] };
+  }
+}
+
+function readProfile(text: string): ParsedProfile {
   const errors: string[] = [];
   const warnings: string[] = [];
   let raw: Record<string, unknown>;
@@ -102,9 +149,14 @@ export function parseProfile(text: string): ParsedProfile {
   if (!/^[a-z0-9][a-z0-9._-]{0,40}$/.test(id)) errors.push('"id" must be a short lowercase name, e.g. "payments-team".');
   const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : '';
   if (!name) errors.push('Missing "name".');
+  errors.push(...shapeErrors(raw));
+  if (errors.length) return { errors, warnings };
   for (const k of Object.keys(raw)) if (!ALLOWED_TOP.has(k)) warnings.push(`Ignored "${k}": profiles only carry environments, links and folders.`);
   const envRaw = (raw.environments ?? {}) as Record<string, unknown>;
-  for (const k of Object.keys(envRaw)) if (!ALLOWED_ENV.has(k)) warnings.push(`Ignored "environments.${k}".`);
+  for (const k of Object.keys(envRaw)) {
+    if (PERSONAL_ENV.has(k)) warnings.push(`Ignored "environments.${k}": deploy patterns and what happens after a deploy are personal settings, not part of a team profile.`);
+    else if (!ALLOWED_ENV.has(k)) warnings.push(`Ignored "environments.${k}".`);
+  }
   const env = normalizeEnvs(envRaw as never);
 
   const list: EnvDef[] = uniqueBy(env.list, (e) => e.name, 'environment', warnings).map((e) => {
@@ -147,13 +199,7 @@ export function parseProfile(text: string): ParsedProfile {
       name,
       revision: Number.isFinite(Number(raw.revision)) ? Number(raw.revision) : 1,
       ...(typeof raw.description === 'string' ? { description: raw.description } : {}),
-      environments: {
-        list,
-        components,
-        links,
-        ...(Array.isArray(envRaw.deployCommands) ? { deployCommands: env.deployCommands } : {}),
-        ...(envRaw.afterDeploy ? { afterDeploy: env.afterDeploy } : {}),
-      },
+      environments: { list, components, links },
       ...(teamLinks.length ? { links: teamLinks } : {}),
       ...(folders?.length ? { folders } : {}),
     },
@@ -170,6 +216,10 @@ export interface ProfileDiff {
   components: ChangeSet;
   links: ChangeSet;
   teamLinks: ChangeSet;
+  /** Folder fragments that pick this profile automatically. */
+  folders: ChangeSet;
+  /** Name or description changes, as readable lines. */
+  details: string[];
   /** Nothing changes: importing again is safe and adds no duplicates. */
   same: boolean;
 }
@@ -194,14 +244,20 @@ export function diffProfile(before: TeamProfile | undefined, after: TeamProfile)
     components: diffBy(e?.components ?? [], after.environments.components, (x) => x.name),
     links: diffBy(e?.links ?? [], after.environments.links, linkKey),
     teamLinks: diffBy(before?.links ?? [], after.links ?? [], (x) => x.url),
+    folders: diffBy(before?.folders ?? [], after.folders ?? [], (x) => x),
   };
-  const same = Object.values(d).every((c) => !c.added.length && !c.removed.length && !c.changed.length);
-  return { ...d, same };
+  const details: string[] = [];
+  if (before && before.name !== after.name) details.push(`Name: ${before.name} → ${after.name}`);
+  if (before && (before.description ?? '') !== (after.description ?? '')) details.push('Description changed');
+  const same = !details.length && Object.values(d).every((c) => !c.added.length && !c.removed.length && !c.changed.length);
+  return { ...d, details, same };
 }
 
-/** Adds the profile, or replaces the one with the same id (keeping it for Revert). */
+/** Adds the profile, or replaces the one with the same id (keeping it for Revert). An identical import
+ * changes nothing, so the Revert point stays; only a new revision number is taken over. */
 export function applyProfile(profiles: StoredProfile[], p: TeamProfile, now = new Date().toISOString()): StoredProfile[] {
   const old = profiles.find((x) => x.id === p.id);
+  if (old && diffProfile(old, p).same) return profiles.map((x) => (x.id === p.id ? { ...x, revision: p.revision } : x));
   const { previous: _prev, importedAt: _at, ...oldProfile } = old ?? ({} as StoredProfile);
   const stored: StoredProfile = { ...p, importedAt: now, ...(old ? { previous: oldProfile as TeamProfile } : {}) };
   return old ? profiles.map((x) => (x.id === p.id ? stored : x)) : [...profiles, stored];
@@ -225,13 +281,7 @@ export function exportProfile(meta: { id: string; name: string; revision?: numbe
     name: meta.name,
     revision: meta.revision ?? 1,
     ...(meta.description ? { description: meta.description } : {}),
-    environments: {
-      list: env.list,
-      components: env.components,
-      links: env.links,
-      ...(env.deployCommands ? { deployCommands: env.deployCommands } : {}),
-      ...(env.afterDeploy ? { afterDeploy: env.afterDeploy } : {}),
-    },
+    environments: { list: env.list, components: env.components, links: env.links },
     ...(links?.length ? { links } : {}),
     ...(meta.folders?.length ? { folders: meta.folders } : {}),
   };
@@ -245,8 +295,6 @@ export function effectiveEnvs(own: EnvSettings, profile: TeamProfile | undefined
     list: profile.environments.list,
     components: profile.environments.components,
     links: profile.environments.links,
-    ...(profile.environments.deployCommands ? { deployCommands: profile.environments.deployCommands } : {}),
-    ...(profile.environments.afterDeploy ? { afterDeploy: profile.environments.afterDeploy } : {}),
   };
 }
 

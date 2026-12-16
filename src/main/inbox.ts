@@ -2,6 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { devInboxUpdate as updateCommand } from '../shared/links.js';
 import type { InboxCandidate, InboxEvent, InboxStatus } from '../shared/types.js';
 
 /** Commands ViperTerm calls: the stream, and the Setup and Doctor buttons. */
@@ -120,7 +121,7 @@ export class InboxProcess {
     void this.probe(command).then((p) => {
       if (gen !== this.generation || this.stopped) return;
       if (!p.ok) {
-        const fix = p.path ? `Update it: cd ${p.path.replace(homedir(), '~')} && git pull && npm ci && npm run build` : 'Install the current Dev Inbox, or pick another one with "Find Dev Inbox".';
+        const fix = p.path ? `Update it (Update button below, or in a tab): ${updateCommand(p.path.replace(homedir(), '~'))}` : 'Install the current Dev Inbox, or pick another one with "Find Dev Inbox".';
         return this.set({ state: 'incompatible', command, path: p.path, detail: `${p.detail}. ${fix}` });
       }
       this.version = p.version;
@@ -184,13 +185,34 @@ export class InboxProcess {
   }
 }
 
+const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+const BUCKETS = new Set(['now', 'today', 'digest']);
+
+/** One line of `events`: only the event types ViperTerm understands, with their required fields. Anything else is ignored. */
 export function parseEvent(line: string): InboxEvent | undefined {
   const text = line.trim();
   if (!text.startsWith('{')) return undefined;
+  let e: Record<string, unknown>;
   try {
-    const e = JSON.parse(text) as InboxEvent;
-    return typeof e?.type === 'string' && typeof (e as { id?: unknown }).id === 'string' ? e : undefined;
+    e = JSON.parse(text) as Record<string, unknown>;
   } catch {
     return undefined;
+  }
+  if (!e || typeof e !== 'object' || !str(e.id)) return undefined;
+  switch (e.type) {
+    case 'session':
+      return str(e.tool) && str(e.where) && str(e.state) ? (e as InboxEvent) : undefined;
+    case 'session.end':
+    case 'card.removed':
+      return e as InboxEvent;
+    case 'card.added':
+    case 'card.changed':
+      return str(e.title) && typeof e.bucket === 'string' && BUCKETS.has(e.bucket) ? (e as InboxEvent) : undefined;
+    case 'ready':
+      return str(e.version) && typeof e.protocol === 'number' ? (e as InboxEvent) : undefined;
+    case 'source':
+      return typeof e.ok === 'boolean' ? (e as InboxEvent) : undefined;
+    default:
+      return undefined;
   }
 }

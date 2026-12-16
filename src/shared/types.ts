@@ -237,6 +237,8 @@ export interface ViperApi {
   inboxCommand(): Promise<string | undefined>;
   inboxRestart(): void;
   inboxFind(): Promise<InboxCandidate[]>;
+  /** The path of a file dropped from Finder ('' for files that are not on disk). */
+  pathForFile(file: File): string;
   profileOpen(): Promise<{ file: string; text: string; error?: string } | undefined>;
   profileSave(name: string, text: string): Promise<string | undefined>;
   onInboxEvent(cb: (e: InboxEvent) => void): () => void;
