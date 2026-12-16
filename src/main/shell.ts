@@ -53,12 +53,12 @@ preexec_functions+=(__vt_preexec)
 viperterm() {
   if [[ $# -eq 0 || "$1" == help || "$1" == -h || "$1" == --help ]]; then
     builtin print -r -- "viperterm open <url>                      open a page in the browser panel
+viperterm ext [url]                       open a page in your default browser (no url: the browser panel page)
 viperterm env <env> [component] [link]    open an environment link (Argo CD, logs, the app)
 viperterm agent [claude|codex|…]          start a coding agent in a new tab here
 viperterm skills                          install the agent skill packs (Speedx) in a new tab
 viperterm link [word]                     open a quick link or a learning page (the Links panel)
 viperterm guide                           what ViperTerm needs to work fully
-viperterm term                            open this folder in your other terminal app
 viperterm notify <text>                   desktop notification
 viperterm quiz [java|spring|react|ts|devops|sql|design|git]   interview-style quiz
 viperterm snow | matrix | snake | sprint  for fun
@@ -104,12 +104,12 @@ PROMPT_COMMAND="__vt_prompt_start; \${PROMPT_COMMAND:+$PROMPT_COMMAND; }__vt_pro
 viperterm() {
   if [ $# -eq 0 ] || [ "$1" = help ] || [ "$1" = -h ] || [ "$1" = --help ]; then
     printf '%s\\n' "viperterm open <url>                      open a page in the browser panel
+viperterm ext [url]                       open a page in your default browser (no url: the browser panel page)
 viperterm env <env> [component] [link]    open an environment link (Argo CD, logs, the app)
 viperterm agent [claude|codex|…]          start a coding agent in a new tab here
 viperterm skills                          install the agent skill packs (Speedx) in a new tab
 viperterm link [word]                     open a quick link or a learning page (the Links panel)
 viperterm guide                           what ViperTerm needs to work fully
-viperterm term                            open this folder in your other terminal app
 viperterm notify <text>                   desktop notification
 viperterm quiz [java|spring|react|ts|devops|sql|design|git]   interview-style quiz
 viperterm snow | matrix | snake | sprint  for fun

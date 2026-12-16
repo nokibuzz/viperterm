@@ -5,7 +5,8 @@ import { DEFAULT_BOOKMARKS, type BookmarkSettings } from './links.js';
 import { DEFAULT_SKILL_PACKS } from './tabs.js';
 import type { StoredProfile } from './profiles.js';
 
-export type ThemeName = 'viper' | 'daylight' | 'matrix';
+export type ThemeName = 'graphite' | 'viper' | 'daylight' | 'matrix';
+export const THEME_NAMES: ThemeName[] = ['graphite', 'viper', 'daylight', 'matrix'];
 export type LinkTarget = 'browser' | 'external';
 
 export interface Settings {
@@ -13,6 +14,8 @@ export interface Settings {
   fontSize: number;
   lineHeight: number;
   theme: ThemeName;
+  /** 2 since 0.5.1: graphite became the default theme. */
+  settingsVersion: number;
   /** Shell to run. Default: $SHELL, then /bin/zsh. */
   shell?: string;
   /** Emit prompt and command marks (OSC 133, OSC 7) through a small snippet. Never edits your rc files. */
@@ -41,7 +44,6 @@ export interface Settings {
   /** The profile in use; empty: your own environments. A profile whose "folders" match the tab's folder wins. */
   activeProfile: string;
   /** App for "Open in external terminal": Terminal, iTerm, Ghostty, Warp… */
-  externalTerminal: string;
   devInbox: {
     enabled: boolean;
     /** How to run Dev Inbox, e.g. "dev-inbox" or "node /path/to/dev-inbox/dist/cli.js". Default: found on PATH. */
@@ -53,7 +55,8 @@ export const DEFAULT_SETTINGS: Settings = {
   fontFamily: '"JetBrains Mono", "MesloLGS NF", "SF Mono", Menlo, monospace',
   fontSize: 13,
   lineHeight: 1.15,
-  theme: 'viper',
+  theme: 'graphite',
+  settingsVersion: 2,
   shellIntegration: true,
   links: 'browser',
   browserEnv: true,
@@ -67,7 +70,6 @@ export const DEFAULT_SETTINGS: Settings = {
   environments: DEFAULT_ENVS,
   profiles: [],
   activeProfile: '',
-  externalTerminal: 'Terminal',
   devInbox: { enabled: true },
 };
 
@@ -195,7 +197,7 @@ export type MenuAction =
   | 'toggle-guide'
   | 'next-attention'
   | 'copy-output'
-  | 'external-terminal'
+  | 'external-page'
   | `tab-${number}`;
 
 export interface ViperApi {
@@ -237,7 +239,6 @@ export interface ViperApi {
   inboxFind(): Promise<InboxCandidate[]>;
   profileOpen(): Promise<{ file: string; text: string; error?: string } | undefined>;
   profileSave(name: string, text: string): Promise<string | undefined>;
-  externalTerminal(cwd: string): Promise<{ ok: boolean; error?: string }>;
   onInboxEvent(cb: (e: InboxEvent) => void): () => void;
   onInboxStatus(cb: (s: InboxStatus) => void): () => void;
 
@@ -262,4 +263,6 @@ export interface SmokeApi {
   smokeShot(name: string): Promise<void>;
   smokeBrowser(): Promise<BrowserState | undefined>;
   smokeServer(): Promise<number | undefined>;
+  smokeKey(keyCode: string, modifiers: ('shift' | 'alt' | 'control' | 'meta')[]): Promise<void>;
+  smokeOpened(): Promise<string[]>;
 }

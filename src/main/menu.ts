@@ -49,7 +49,7 @@ export function buildMenu(opts: { newWindow: () => void; openSettings: () => voi
         item('Find…', 'CmdOrCtrl+F', 'find'),
         item('Clear', 'CmdOrCtrl+K', 'clear'),
         item('Copy Last Output', 'CmdOrCtrl+Alt+C', 'copy-output'),
-        item('Open Folder in External Terminal', 'CmdOrCtrl+Alt+T', 'external-terminal'),
+        item('Open Page in Default Browser', 'CmdOrCtrl+Alt+O', 'external-page'),
         item('Next Tab That Needs You', 'CmdOrCtrl+J', 'next-attention'),
         item('Search History…', 'CmdOrCtrl+R', 'history'),
       ],

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseEvent } from '../src/main/inbox.js';
 import { foregroundByTty } from '../src/main/pty.js';
-import { mergeSettings } from '../src/main/settings.js';
+import { mergeSettings, readSettings, writeSettings } from '../src/main/settings.js';
 import { installIntegration, shellLaunch } from '../src/main/shell.js';
 import { applyEvent, emptyInbox, needsYou } from '../src/renderer/inbox.js';
 import { DEFAULT_SETTINGS } from '../src/shared/types.js';
@@ -38,8 +38,20 @@ describe('settings', () => {
   it('falls back to defaults for broken values', () => {
     const s = mergeSettings(DEFAULT_SETTINGS, { fontSize: 999, theme: 'neon' as never, devInbox: { enabled: false } });
     expect(s.fontSize).toBe(DEFAULT_SETTINGS.fontSize);
-    expect(s.theme).toBe('viper');
+    expect(s.theme).toBe('graphite');
     expect(s.devInbox.enabled).toBe(false);
+  });
+  it('moves the old default theme to graphite once, and keeps a theme picked on purpose', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vt-settings-'));
+    const file = join(dir, 'settings.json');
+    writeSettings(file, { theme: 'viper' } as never);
+    expect(readSettings(file).theme).toBe('graphite');
+    writeSettings(file, { theme: 'daylight' } as never);
+    expect(readSettings(file).theme).toBe('daylight');
+    writeSettings(file, { theme: 'viper', settingsVersion: 2 } as never);
+    expect(readSettings(file).theme).toBe('viper');
+    writeSettings(file, { theme: 'viper', externalTerminal: 'iTerm' } as never);
+    expect(readSettings(file)).not.toHaveProperty('externalTerminal');
   });
 });
 

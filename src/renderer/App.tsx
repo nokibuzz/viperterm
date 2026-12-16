@@ -7,7 +7,7 @@ import { findTopic, TOPICS, type TopicId } from '../shared/quiz.js';
 import { AGENT_LAUNCHERS, findAgent, skillInstallCommand, skillPackName } from '../shared/tabs.js';
 import { bookmarkGroups, findBookmark } from '../shared/links.js';
 import { effectiveEnvs, profileForFolder } from '../shared/profiles.js';
-import type { BrowserState, InboxStatus, LayoutNode, MenuAction, SavedSession, Settings, ThemeName } from '../shared/types.js';
+import { THEME_NAMES, type BrowserState, type InboxStatus, type LayoutNode, type MenuAction, type SavedSession, type Settings } from '../shared/types.js';
 import { api } from './api.js';
 import { FindBar } from './FindBar.js';
 import { MatrixRain, Quiz, Snow, SnakeMini, TypeSprint } from './Fun.js';
@@ -244,10 +244,15 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     setSide('browser');
     api.browserNavigate(l.url);
   }, [settings.links]);
-  /** The tab's folder in your other terminal (Terminal, iTerm, Ghostty…). Opens a window; runs nothing. */
-  const openExternalTerminal = async (p?: TermPane) => {
-    const r = await api.externalTerminal(p?.cwd ?? '');
-    flash(r.ok ? `Opened ${p?.cwd?.replace(api.home, '~')} in ${settings.externalTerminal}` : (r.error ?? 'Could not open the terminal.'));
+  /** A page in the default browser of this Mac. No url: the page in the browser panel (after a sign-in, the page you asked for). */
+  const openInDefaultBrowser = (url?: string) => {
+    if (url) {
+      api.openExternal(url);
+      return flash(`Opened in your default browser: ${url}`);
+    }
+    if (!browser.url) return flash('No page in the browser panel. Try: vt ext <url>');
+    api.browserOpenExternal();
+    flash('Opened in your default browser');
   };
   const insertEnvExample = () =>
     saveSettings({
@@ -312,8 +317,13 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         say(id, `→ ${b.name}: ${b.url}`);
         return openBookmark(b.url, false);
       }
-      case 'term':
-        return void openExternalTerminal(pane);
+      case 'ext':
+      case 'external': {
+        const url = rest[0] ? (/^(https?|mailto):/i.test(rest[0]) ? rest[0] : normalizeUrl(rest[0])) : undefined;
+        if (rest[0] && !/^(https?|mailto):/i.test(url ?? '')) return say(id, `viperterm: not a web address: ${rest[0]}`, true);
+        openInDefaultBrowser(url);
+        return say(id, url ? `opened in your default browser: ${url}` : browser.url ? 'opened the browser panel page in your default browser' : 'usage: vt ext <url>', !url && !browser.url);
+      }
       case 'guide':
         return setSide('guide');
       case 'skills':
@@ -516,8 +526,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         return toggleSide('guide');
       case 'next-attention':
         return nextAttention();
-      case 'external-terminal':
-        return void openExternalTerminal(pane);
+      case 'external-page':
+        return openInDefaultBrowser();
       case 'copy-output':
         return copyOutput(pane);
       case 'close':
@@ -599,7 +609,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     { id: 'di-doctor', label: 'Dev Inbox: doctor', run: () => runInTab(`${inboxCommand ?? 'dev-inbox'} doctor`) },
     { id: 'di-restart', label: 'Dev Inbox: restart the event stream', run: () => api.inboxRestart() },
     { id: 'art', label: `Viper background art: ${settings.backgroundArt ? 'on → turn off' : 'off → turn on'}`, run: () => saveSettings({ backgroundArt: !settings.backgroundArt }) },
-    ...(['viper', 'daylight', 'matrix'] as ThemeName[]).map((th) => ({ id: `theme-${th}`, label: `Theme: ${th}`, hint: settings.theme === th ? 'current' : '', run: () => saveSettings({ theme: th }) })),
+    ...THEME_NAMES.map((th) => ({ id: `theme-${th}`, label: `Theme: ${th}`, hint: settings.theme === th ? 'current' : '', run: () => saveSettings({ theme: th }) })),
     { id: 'links', label: `Links open in: ${settings.links === 'browser' ? 'browser panel → switch to default browser' : 'default browser → switch to browser panel'}`, run: () => saveSettings({ links: settings.links === 'browser' ? 'external' : 'browser' }) },
     { id: 'option-meta', label: `Option as Meta: ${settings.macOptionIsMeta ? 'on → turn off' : 'off → turn on'}`, run: () => saveSettings({ macOptionIsMeta: !settings.macOptionIsMeta }) },
     { id: 'font-bigger', label: 'Bigger text', hint: '⌘=', run: () => fontSize(1) },
@@ -614,7 +624,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     { id: 'toggle-guide', label: 'Guide: what ViperTerm needs', hint: '⇧⌘G', run: () => toggleSide('guide') },
     { id: 'next-attention', label: 'Next tab that needs you', hint: '⌘J', run: nextAttention },
     { id: 'copy-output', label: 'Copy the last command output', hint: '⌥⌘C', run: () => copyOutput(activePane) },
-    { id: 'external-terminal', label: `Open this folder in ${settings.externalTerminal}`, hint: '⌥⌘T', run: () => void openExternalTerminal(activePane) },
+    { id: 'external-page', label: 'Open the browser panel page in your default browser', hint: '⌥⌘O', run: () => openInDefaultBrowser() },
     ...settings.profiles.map((x) => ({ id: `profile-${x.id}`, label: `Team profile: ${x.name}${x.id === settings.activeProfile ? ' (active)' : ''}`, hint: 'environments', run: () => saveSettings({ activeProfile: x.id }) })),
     ...(settings.profiles.length ? [{ id: 'profile-own', label: 'Team profile: my own environments', hint: 'environments', run: () => saveSettings({ activeProfile: '' }) }] : []),
     { id: 'learning', label: `Learning lists: ${settings.bookmarks.builtIn ? 'shown → hide' : 'hidden → show'}`, run: () => saveSettings({ bookmarks: { ...settings.bookmarks, builtIn: !settings.bookmarks.builtIn } }) },

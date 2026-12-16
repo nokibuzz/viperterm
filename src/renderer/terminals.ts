@@ -142,6 +142,16 @@ export class TermPane {
     }
     // Cmd shortcuts belong to the app menu; a few common macOS line-editing keys map to readline keys.
     t.attachCustomKeyEventHandler((e) => {
+      // Shift+Enter: a new line inside Claude Code, Codex and other agents instead of sending the prompt.
+      // They read a line feed (Ctrl+J) as "insert newline"; a shell still runs the line, as with Enter.
+      // Chromium fires keydown and then keypress for Enter: both must be stopped, or xterm sends \r after the \n.
+      if (e.key === 'Enter' && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.type === 'keydown') {
+          e.preventDefault();
+          api.ptyWrite(this.id, '\n');
+        }
+        return false;
+      }
       if (e.type !== 'keydown') return !e.metaKey;
       if (e.metaKey) {
         const map: Record<string, string> = { ArrowLeft: '\x01', ArrowRight: '\x05', Backspace: '\x15' };
@@ -150,12 +160,6 @@ export class TermPane {
           api.ptyWrite(this.id, seq);
           return false;
         }
-        return false;
-      }
-      // Shift+Enter: a new line inside Claude Code, Codex and other agents instead of sending the prompt.
-      // They read a line feed (Ctrl+J) as "insert newline"; a shell still runs the line, as with Enter.
-      if (e.key === 'Enter' && e.shiftKey && !e.altKey && !e.ctrlKey) {
-        api.ptyWrite(this.id, '\n');
         return false;
       }
       if (e.altKey && !this.term.options.macOptionIsMeta && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {

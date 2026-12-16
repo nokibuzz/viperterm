@@ -19,6 +19,9 @@ app.setName('ViperTerm');
 const SMOKE = process.env.VIPERTERM_SMOKE;
 // A smoke run (CI or a local check) uses its own data folder and never touches the user's session.
 if (SMOKE) app.setPath('userData', join(SMOKE, 'userData'));
+// A smoke run records what it would open in the default browser instead of opening it.
+const smokeOpened: string[] = [];
+if (SMOKE) shell.openExternal = async (url: string) => void smokeOpened.push(url);
 
 const dataDir = () => app.getPath('userData');
 const settingsFile = () => join(dataDir(), 'settings.json');
@@ -159,14 +162,6 @@ function registerIpc(): void {
     return r.filePath;
   });
 
-  // The tab's folder in another terminal app. Opens a window there; it never runs a command.
-  handle('terminal:external', (_e, cwd: string) => {
-    if (!cwd || !existsSync(cwd) || !statSync(cwd).isDirectory()) return { ok: false, error: 'This tab has no folder yet.' };
-    return new Promise((resolve) => {
-      execFile('open', ['-a', settings.externalTerminal, cwd], (err) => resolve(err ? { ok: false, error: `Could not open ${settings.externalTerminal}: set "externalTerminal" in settings to an installed app.` } : { ok: true }));
-    });
-  });
-
   handle('inbox:find', () => inbox.find());
   on('settings:open', () => openSettings());
 
@@ -259,6 +254,14 @@ function registerIpc(): void {
   });
   handle('smoke:browser', (e) => browsers.get(e.sender.id)?.state());
   handle('smoke:server', () => smokePort);
+  handle('smoke:opened', () => smokeOpened);
+  // Real key presses through Chromium (keydown, char, keyup), as a person types them.
+  handle('smoke:key', (e, keyCode: string, modifiers: ('shift' | 'alt' | 'control' | 'meta')[]) => {
+    if (!SMOKE) return;
+    e.sender.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+    if (keyCode === 'Enter' || keyCode.length === 1) e.sender.sendInputEvent({ type: 'char', keyCode: keyCode === 'Enter' ? '\r' : keyCode, modifiers });
+    e.sender.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+  });
   on('smoke:result', (_e, result: unknown) => {
     if (!SMOKE) return;
     writeFileSync(join(SMOKE, 'result.json'), JSON.stringify(result, null, 2));

@@ -12,6 +12,35 @@ export interface Theme {
  * Original palettes. Green is the viper, red its venom, amber its eyes. "matrix" is green on black, for fun.
  */
 export const THEMES: Record<ThemeName, Theme> = {
+  /** The default: clean neutral gray, no scale pattern, only the faint viper in the corner. */
+  graphite: {
+    terminal: {
+      background: '#232323',
+      foreground: '#e3e3e3',
+      cursor: '#3ddc84',
+      cursorAccent: '#232323',
+      selectionBackground: '#4a4a4a',
+      black: '#1c1c1c',
+      red: '#e5605c',
+      green: '#7fcf8b',
+      yellow: '#e6c46e',
+      blue: '#7ea8d8',
+      magenta: '#c19ad8',
+      cyan: '#79c6c0',
+      white: '#cfcfcf',
+      brightBlack: '#6e6e6e',
+      brightRed: '#f07c78',
+      brightGreen: '#9be0a5',
+      brightYellow: '#f2d68e',
+      brightBlue: '#9cc0ea',
+      brightMagenta: '#d5b4e8',
+      brightCyan: '#97dad5',
+      brightWhite: '#f5f5f5',
+      overviewRulerBorder: '#2c2c2c',
+    },
+    ui: { '--bg': '#232323', '--chrome': '#1b1b1b', '--panel': '#262626', '--raised': '#2f2f2f', '--border': '#383838', '--text': '#e3e3e3', '--muted': '#8f8f8f', '--accent': '#3ddc84', '--accent-deep': '#1f9d58', '--accent-ink': '#04120a', '--eye': '#e6c46e', '--bad': '#e5605c', '--info': '#7ea8d8' },
+    scale: 'none',
+  },
   viper: {
     terminal: {
       background: '#0b100d',
@@ -110,8 +139,9 @@ const scales = (color: string, opacity: number) =>
 export function applyUiTheme(name: ThemeName, art = true): void {
   const root = document.documentElement;
   for (const [k, v] of Object.entries(THEMES[name].ui)) root.style.setProperty(k, v);
-  root.style.setProperty('--scales', scales(THEMES[name].scale, name === 'daylight' ? 0.09 : 0.06));
-  root.style.setProperty('--scales-strong', scales(THEMES[name].scale, name === 'daylight' ? 0.16 : 0.13));
+  const plain = THEMES[name].scale === 'none';
+  root.style.setProperty('--scales', plain ? 'none' : scales(THEMES[name].scale, name === 'daylight' ? 0.09 : 0.06));
+  root.style.setProperty('--scales-strong', plain ? 'none' : scales(THEMES[name].scale, name === 'daylight' ? 0.16 : 0.13));
   root.dataset.theme = name;
   root.dataset.art = art ? 'on' : 'off';
 }

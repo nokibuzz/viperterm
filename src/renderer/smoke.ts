@@ -179,12 +179,23 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('Ctrl+C stops it (exit 130)', stopped?.exit === 130, stopped?.exit);
     check('agent gone after it stops', await until(() => !p.agent, 5000), p.agent);
 
-    // Shift+Enter sends a line feed (a new line in Claude Code and Codex), Enter a carriage return.
-    api.ptyWrite(p.id, `clear; python3 -c "import sys,tty;tty.setraw(0);print('KEY', repr(sys.stdin.read(1)))"\r`);
-    await sleep(1200);
-    p.term.textarea?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', shiftKey: true, bubbles: true, cancelable: true }));
-    check('Shift+Enter sends a line feed, not Enter', await until(() => screen(p).includes("KEY '\\n'"), 4000), screen(p).split('\n').filter((l) => l.includes('KEY')));
-    await until(() => p.prompts.length > 0 && !p.current, 3000);
+    // Real key presses (keydown, keypress, keyup through Chromium): Shift+Enter must send only a line feed
+    // (a new line in Claude Code and Codex), Enter only a carriage return. Reads every byte for 0.8 s.
+    const keyProbe = (n: number) => `clear; python3 -c "import sys,tty,select,os;tty.setraw(0);b=os.read(0,1);r=select.select([0],[],[],0.8)[0];b+=os.read(0,8) if r else b'';print('KEY${n}',repr(b))"\r`;
+    const pressed = async (n: number, mods: ('shift' | 'alt' | 'control' | 'meta')[]) => {
+      api.ptyWrite(p.id, keyProbe(n));
+      await sleep(1200);
+      p.term.focus();
+      await api.smokeKey('Enter', mods);
+      await until(() => screen(p).includes(`KEY${n} `), 4000);
+      const line = screen(p).split('\n').find((l) => l.includes(`KEY${n} `)) ?? '';
+      await until(() => p.prompts.length > 0 && !p.current, 3000);
+      return line.trim();
+    };
+    const shiftEnter = await pressed(1, ['shift']);
+    check('Shift+Enter (real key press) sends only a line feed', shiftEnter.endsWith("b'\\n'"), shiftEnter);
+    const enter = await pressed(2, []);
+    check('Enter (real key press) sends only a carriage return', enter.endsWith("b'\\r'"), enter);
 
     // Splits and the bell in a pane you are not looking at.
     ctx().actions.current('split-right');
@@ -214,6 +225,11 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await run(`vt open http://localhost:${port}/app/web`);
     b = await settle(`http://localhost:${port}/app/web`, 'ok web');
     check('cross-origin sign-in (SSO) comes back to the page', b, b ?? (await api.smokeBrowser()));
+    // vt ext: the default browser of this Mac (recorded, not opened, in a smoke run).
+    await run('vt ext https://example.com/team-board');
+    check('vt ext opens the default browser', await until(async () => (await api.smokeOpened()).includes('https://example.com/team-board'), 3000), await api.smokeOpened());
+    await run('vt ext');
+    check('vt ext without a url opens the panel page in the default browser', await until(async () => (await api.smokeOpened()).includes(`http://localhost:${port}/app/web`), 3000), await api.smokeOpened());
     // Programs that use $BROWSER (gh, vite, python) open pages in the panel.
     await run(`"$BROWSER" http://127.0.0.1:${port}/app/fromtool`);
     b = await settle(`http://127.0.0.1:${port}/app/fromtool`, 'ok fromtool');
@@ -304,6 +320,10 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await api.smokeShot('browser');
     ctx().setSide(api.smokeInbox ? 'inbox' : 'activity');
     await sleep(600);
+    check('graphite is the default theme, plain gray with no scale pattern', document.documentElement.dataset.theme === 'graphite' && getComputedStyle(document.documentElement).getPropertyValue('--scales').trim() === 'none', document.documentElement.dataset.theme);
+    await api.smokeShot('graphite');
+    ctx().saveSettings({ theme: 'viper' });
+    await sleep(700);
     await api.smokeShot('viper');
     ctx().setSide('envs');
     await sleep(400);
@@ -317,7 +337,7 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await api.smokeShot('matrix');
     check('matrix rain draws', document.querySelector('[data-fx=matrix]'));
     ctx().setFx({ snow: true });
-    ctx().saveSettings({ theme: 'viper' });
+    ctx().saveSettings({ theme: 'graphite' });
     await sleep(1200);
     await api.smokeShot('snow');
     check('snow falls', document.querySelector('[data-fx=snow]'));

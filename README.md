@@ -84,7 +84,7 @@ The first time, ViperTerm opens the [Guide](#guide) and offers to install the
 | ⌘↑ / ⌘↓ | Jump to the previous / next command |
 | ⌘J | Next tab that needs you (red first, then *your turn*, then failed commands) |
 | ⌥⌘C | Copy the output of the last command |
-| ⌥⌘T | Open the tab's folder in another terminal app |
+| ⌥⌘O | Open the browser panel page in your default browser |
 | ⇧↩ | New line in Claude Code, Codex and other agents (sends a line feed) |
 | ⌘I / ⌘B / ⌘E / ⇧⌘A | Inbox / browser / environments / activity panel |
 | ⇧⌘L / ⇧⌘G | Links and learning / Guide |
@@ -108,7 +108,7 @@ vt agent codex                         # Codex in a new tab, same folder
 vt skills                              # install or update the agent skill packs
 vt link grafana                        # open a quick link or a learning page by a word from its name
 vt guide                               # what ViperTerm needs to work fully
-vt term                                # this folder in your other terminal app
+vt ext https://example.com             # open a page in your default browser (no url: the panel page)
 vt notify "migration done"             # desktop notification
 vt quiz spring                         # interview-style quiz (java, spring, react, ts, devops, sql, design, git)
 vt snow | vt matrix | vt snake | vt sprint
@@ -148,7 +148,7 @@ The browser panel is a real Chromium view next to your shell. It is sandboxed: i
 `https`, and its cookies are kept apart from the app. Pages open there from:
 
 - ⌘+click on a link (⇧⌘+click opens your default browser instead);
-- `vt open <url>`, or a web address typed in the palette;
+- `vt open <url>`, or a web address typed in the palette (`vt ext <url>` opens your default browser instead);
 - **tools that open a browser.** Inside ViperTerm, `$BROWSER` points to a small script that sends the page to
   the panel. `gh`, Vite, Python's `webbrowser` and other tools that honor `$BROWSER` open pages there. If you
   set your own `BROWSER`, ViperTerm leaves it alone. Turn this off with `"browserEnv": false`.
@@ -221,11 +221,11 @@ colleague is set up in a minute, without editing settings.
 
 Raise `revision` when you change the file, so colleagues see "revision 3 → 4" in the preview.
 
-### Open in another terminal
+### Panel or default browser
 
-⌥⌘T, *Open this folder in Terminal* in the palette, or `vt term` opens the tab's folder in another terminal
-app. It opens a window there and runs nothing. Pick the app with `"externalTerminal"`: `Terminal`, `iTerm`,
-`Ghostty`, `Warp` or another installed app.
+`vt open <url>` opens a page in the browser panel. `vt ext <url>` opens it in this Mac's default browser.
+`vt ext` without a URL, or ⌥⌘O, sends the page in the panel there. On a sign-in page it sends the page you
+asked for, not the sign-in page.
 
 ### Links and learning
 
@@ -327,8 +327,10 @@ To turn it off, set `"shellIntegration": false`.
 - `/sprint`: type a real-world command as fast as you can.
 - `/snow` and `/matrix`: snow or green rain over the window. The terminal keeps working underneath.
 
-Themes: *viper* (green and red, faint scales, the viper in the corner), *daylight* and *matrix*. You can
-turn the background art off in the palette.
+Themes: *graphite* (the default: clean gray, only a faint viper in the corner), *viper* (green and red, faint
+scales), *daylight* and *matrix*. Switch in the palette (*Theme: …*). You can turn the background art off
+there too. Updating from 0.5.0 or older moves you from *viper*, the old default, to *graphite* once; a theme
+you picked yourself stays.
 
 ## Settings
 
@@ -339,7 +341,7 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
 {
   "fontFamily": "\"JetBrains Mono\", \"MesloLGS NF\", Menlo, monospace",
   "fontSize": 13,
-  "theme": "viper",
+  "theme": "graphite",
   "backgroundArt": true,
   "shell": "/bin/zsh",
   "shellIntegration": true,
@@ -349,7 +351,6 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   "bookmarks": { "builtIn": true, "links": [] },
   "profiles": [],
   "activeProfile": "",
-  "externalTerminal": "Terminal",
   "notifyAfterSeconds": 15,
   "macOptionIsMeta": false,
   "restoreSession": true,
@@ -382,7 +383,8 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   - tab names for a running command, an idle git folder and an agent with its topic;
   - a stand-in agent detected as *working* and stopped with Ctrl+C (exit 130);
   - splits, a bell badge in a background pane, the *needs you* counter and ⌘J;
-  - copying the last command's output, and Shift+Enter sending a line feed;
+  - copying the last command's output, and Shift+Enter and Enter as real key presses (only a line feed, only a carriage return);
+  - `vt ext` opening the default browser (recorded, not opened, during the run);
   - a team profile: components only in their environments, link actions and team links;
   - an old Dev Inbox reported as too old, and the switch back to a working one;
   - the Links panel (built-in lists on and off, `vt link`) and the Guide's live checks;
@@ -390,7 +392,7 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
     in the palette;
   - `vt env`, the deploy offer, and a `vt` sequence without the key being ignored;
   - the agent palette, the Speedx offer, the activity panel and Dev Inbox cards;
-  - the three themes, the quiz topics and every fun mode.
+  - the four themes, the quiz topics and every fun mode.
 - **Not yet tested:** a real Apple Silicon Mac, a real company SSO, and real Codex or Claude Code
   notifications.
 

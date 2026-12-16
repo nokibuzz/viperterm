@@ -1,7 +1,7 @@
 {
   "name": "viperterm",
   "productName": "ViperTerm",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "A terminal for your own zsh or bash, with your inbox, agent status and a browser one key away.",
   "main": "dist/main/main.js",
   "license": "Apache-2.0",

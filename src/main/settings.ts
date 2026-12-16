@@ -4,14 +4,17 @@ import { normalizeEnvs } from '../shared/envs.js';
 import { normalizeBookmarks } from '../shared/links.js';
 import { isSkillPack } from '../shared/tabs.js';
 import { parseProfile, type StoredProfile } from '../shared/profiles.js';
-import { DEFAULT_SETTINGS, type Settings } from '../shared/types.js';
+import { DEFAULT_SETTINGS, THEME_NAMES, type Settings } from '../shared/types.js';
 
 /** Settings live in one JSON file you can edit by hand. Unknown or broken values fall back to defaults. */
 export function readSettings(file: string): Settings {
   try {
     if (!existsSync(file)) return { ...DEFAULT_SETTINGS };
     const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<Settings>;
-    return mergeSettings(DEFAULT_SETTINGS, raw);
+    // Up to 0.5.0 the default theme was viper. Those still on it move once to the new default, graphite;
+    // a theme picked on purpose (daylight, matrix) stays.
+    if ((raw.settingsVersion ?? 1) < 2 && (raw.theme === 'viper' || raw.theme === undefined)) raw.theme = 'graphite';
+    return mergeSettings(DEFAULT_SETTINGS, { ...raw, settingsVersion: 2 });
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -20,7 +23,7 @@ export function readSettings(file: string): Settings {
 export function mergeSettings(base: Settings, patch: Partial<Settings>): Settings {
   const out: Settings = { ...base, ...patch, devInbox: { ...base.devInbox, ...(patch.devInbox ?? {}) } };
   if (typeof out.fontSize !== 'number' || out.fontSize < 6 || out.fontSize > 48) out.fontSize = base.fontSize;
-  if (!['viper', 'daylight', 'matrix'].includes(out.theme)) out.theme = base.theme;
+  if (!THEME_NAMES.includes(out.theme)) out.theme = base.theme;
   out.environments = normalizeEnvs({ ...base.environments, ...(patch.environments ?? {}) } as never);
   if (out.links !== 'browser' && out.links !== 'external') out.links = base.links;
   if (typeof out.browserEnv !== 'boolean') out.browserEnv = base.browserEnv;
@@ -38,7 +41,7 @@ export function mergeSettings(base: Settings, patch: Partial<Settings>): Setting
     return [{ ...parsed.profile, importedAt: typeof p.importedAt === 'string' ? p.importedAt : new Date().toISOString(), ...(prev ? { previous: prev } : {}) }];
   });
   if (typeof out.activeProfile !== 'string' || (out.activeProfile && !out.profiles.some((p) => p.id === out.activeProfile))) out.activeProfile = '';
-  if (typeof out.externalTerminal !== 'string' || !/^[\w .+-]{1,40}$/.test(out.externalTerminal)) out.externalTerminal = base.externalTerminal;
+  delete (out as { externalTerminal?: unknown }).externalTerminal; // 0.5.0 only; replaced by vt ext
   return out;
 }
 

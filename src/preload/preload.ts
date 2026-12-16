@@ -51,7 +51,6 @@ const api: ViperApi & SmokeApi = {
   inboxFind: () => ipcRenderer.invoke('inbox:find'),
   profileOpen: () => ipcRenderer.invoke('profile:open'),
   profileSave: (name, text) => ipcRenderer.invoke('profile:save', name, text),
-  externalTerminal: (cwd) => ipcRenderer.invoke('terminal:external', cwd),
   onInboxEvent: listen('inbox:event'),
   onInboxStatus: listen('inbox:status'),
 
@@ -68,6 +67,8 @@ const api: ViperApi & SmokeApi = {
   smokeShot: (name) => ipcRenderer.invoke('smoke:shot', name),
   smokeBrowser: () => ipcRenderer.invoke('smoke:browser'),
   smokeServer: () => ipcRenderer.invoke('smoke:server'),
+  smokeKey: (keyCode, modifiers) => ipcRenderer.invoke('smoke:key', keyCode, modifiers),
+  smokeOpened: () => ipcRenderer.invoke('smoke:opened'),
 };
 
 contextBridge.exposeInMainWorld('viper', api);
