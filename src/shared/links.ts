@@ -76,8 +76,24 @@ export function findBookmark(s: BookmarkSettings, word: string): Bookmark | unde
 }
 
 /** The Dev Inbox release ViperTerm is tested with, and how to install it (no global npm link needed). */
-export const DEV_INBOX_REF = 'v0.2.0';
+export const DEV_INBOX_REF = 'v0.3.0';
 /** Moves an existing Dev Inbox checkout (main, a branch or an older tag) to the tested tag and builds it. */
 export const devInboxUpdate = (dir = '~/dev-inbox') => `cd ${dir} && git fetch --tags origin && git checkout ${DEV_INBOX_REF} && npm ci && npm run build`;
 export const DEV_INBOX_INSTALL = `git clone --branch ${DEV_INBOX_REF} https://github.com/nokibuzz/dev-inbox.git ~/dev-inbox
 cd ~/dev-inbox && npm ci && npm run build`;
+
+/** True when version a (e.g. "0.2.0") is older than tag b (e.g. "v0.3.0"). Unknown versions are not older. */
+export function olderThan(a: string | undefined, b: string): boolean {
+  const parse = (v: string) => v.replace(/^v/, '').split('.').map((x) => Number.parseInt(x, 10) || 0);
+  if (!a || !/^\d/.test(a)) return false;
+  const [x, y] = [parse(a), parse(b)];
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  return false;
+}
+
+/** The checkout behind "node <dir>/dist/cli.js", else the default ~/dev-inbox. */
+export function checkoutDir(cmd: string): string {
+  const m = /(?:^|\s)'?([^'\s]+)\/dist\/cli\.js/.exec(cmd);
+  return m?.[1] ?? '~/dev-inbox';
+}
+

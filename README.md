@@ -229,6 +229,19 @@ colleague is set up in a minute, without editing settings.
 
 Raise `revision` when you change the file, so colleagues see "revision 3 → 4" in the preview.
 
+**Dev Inbox defaults.** A profile may carry an `inbox` section with the team's Jira site and board ids, GitLab
+URL and groups, and the Microsoft tenant and app id for Teams and Outlook. **Setup** in the Inbox panel then
+runs `dev-inbox wizard --profile …` with these defaults, and each person types only their own tokens. A
+token, password or secret field in `inbox` stops the import.
+
+```json
+"inbox": {
+  "jira": { "site": "your-company.atlassian.net", "boards": [101, 202] },
+  "gitlab": { "url": "https://gitlab.example.com", "groups": ["acme/payments"] },
+  "microsoft": { "tenant": "your-company.com", "clientId": "00000000-0000-0000-0000-000000000000" }
+}
+```
+
 ### Panel or default browser
 
 `vt open <url>` opens a page in the browser panel. `vt ext <url>` opens it in this Mac's default browser.
@@ -286,20 +299,25 @@ state.
 
 1. Install the tested Dev Inbox once (Node 22 or newer; no global `npm link` needed):
    ```bash
-   git clone --branch v0.2.0 https://github.com/nokibuzz/dev-inbox.git ~/dev-inbox
+   git clone --branch v0.3.0 https://github.com/nokibuzz/dev-inbox.git ~/dev-inbox
    cd ~/dev-inbox && npm ci && npm run build
    ```
    **Already have `~/dev-inbox`** (main, or an older tag)? Move it to the tested tag; this is also how you
    update to a later tag:
    ```bash
-   cd ~/dev-inbox && git fetch --tags origin && git checkout v0.2.0 && npm ci && npm run build
+   cd ~/dev-inbox && git fetch --tags origin && git checkout v0.3.0 && npm ci && npm run build
    ```
-   The panel offers the same command (**Update to v0.2.0 in a tab**) when it finds an old checkout. `git pull`
+   The panel offers the same command (**Update to v0.3.0 in a tab**) when it finds an old checkout, and a short
+   note with **Update in a tab** when the Dev Inbox works but is older than v0.3.0. `git pull`
    does not work on a tag checkout. `npm link` is only needed to type `dev-inbox` in a shell yourself.
 2. Open the panel (⌘I). If ViperTerm does not find it, click **Find Dev Inbox** and **Use**. You never edit
    JSON for this. A hand edit of `settings.json` also applies at once.
-3. Click **Setup**. The wizard opens in a new tab. For a source you set up before it asks: keep, reconfigure
-   or turn off. Leave a token empty and it offers to set that source up later, so it stays off.
+3. Click **Setup**. The wizard opens in a new tab, with the active team profile's defaults when it has an
+   `inbox` section. Jira and GitLab connect over REST with a personal token (no MCP server, no admin
+   setting); Teams and Outlook through Microsoft Graph; alerts can also go to a Teams channel. After each
+   token the wizard tests right away and shows the account, the boards or groups and the result. For a source
+   you set up before it asks: keep, reconfigure or turn off. Leave a token empty and it offers to set that
+   source up later, so it stays off.
 4. **Doctor** connects to each source and runs one real read-only query. "Connected" alone is not enough: a
    server can list its tools and still refuse every query (for example a 401 from Jira). **Copy report**
    runs `doctor --copy`: the same report without hosts, e-mails, tokens or your home path, copied for a bug
@@ -391,9 +409,9 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
 
 ## Tests
 
-- `npm test`: 59 unit tests. They cover the split layout, escape sequences, history parsing, environment
+- `npm test`: 63 unit tests. They cover the split layout, escape sequences, history parsing, environment
   templates, deploy detection, sign-in return, `vt` decoding, tab names, agents, skill packs, the quiz bank,
-  links, team profiles, the Dev Inbox version check and the snake game.
+  links, team profiles (with Dev Inbox defaults), the Dev Inbox version check and the snake game.
 - `VIPERTERM_SMOKE=<dir>`: a scripted run through the real app, with 63 checks and screenshots. The release
   notes give the result for the packaged app. The checks cover:
   - standard commands: echo, `false` (exit 1), `cd`, `ls | head`, unicode and emoji, 30,000 lines of output,
@@ -424,7 +442,7 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
 - Suggestions from history and the current folder, next to zsh-autosuggestions.
 - A settings screen and personal profiles.
 - Signed and notarized builds, auto-update.
-- Confluence and Microsoft Teams calendar cards through Dev Inbox; a Linux build.
+- Confluence cards through Dev Inbox; a Linux build.
 
 ## Development
 

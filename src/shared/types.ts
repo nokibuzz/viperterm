@@ -241,6 +241,8 @@ export interface ViperApi {
   pathForFile(file: File): string;
   profileOpen(): Promise<{ file: string; text: string; error?: string } | undefined>;
   profileSave(name: string, text: string): Promise<string | undefined>;
+  /** Writes the active profile's Dev Inbox defaults to a file for `dev-inbox wizard --profile`. */
+  profileInboxFile(p: { id: string; name: string; inbox: unknown }): Promise<string>;
   onInboxEvent(cb: (e: InboxEvent) => void): () => void;
   onInboxStatus(cb: (s: InboxStatus) => void): () => void;
 

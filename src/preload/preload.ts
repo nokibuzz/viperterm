@@ -58,6 +58,7 @@ const api: ViperApi & SmokeApi = {
   inboxFind: () => ipcRenderer.invoke('inbox:find'),
   profileOpen: () => ipcRenderer.invoke('profile:open'),
   profileSave: (name, text) => ipcRenderer.invoke('profile:save', name, text),
+  profileInboxFile: (p) => ipcRenderer.invoke('profile:inboxFile', p),
   onInboxEvent: listen('inbox:event'),
   onInboxStatus: listen('inbox:status'),
 

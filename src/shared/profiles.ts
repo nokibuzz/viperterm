@@ -26,6 +26,14 @@ export interface TeamProfile {
   links?: Bookmark[];
   /** Folder name fragments that select this profile, e.g. ["payments-", "billing"]. */
   folders?: string[];
+  /** Dev Inbox setup defaults for the team: hosts, boards, groups. Never tokens. */
+  inbox?: InboxDefaults;
+}
+
+export interface InboxDefaults {
+  jira?: { site?: string; boards?: Array<{ id: number; name?: string }>; approvalStatuses?: string[] };
+  gitlab?: { url?: string; groups?: string[]; projects?: string[] };
+  microsoft?: { tenant?: string; clientId?: string; teams?: boolean; mail?: boolean; calendar?: boolean };
 }
 
 export interface StoredProfile extends TeamProfile {
@@ -41,7 +49,76 @@ export interface ParsedProfile {
 }
 
 const SECRET = /token|secret|passw|cookie|session|api[-_]?key|auth|credential|bearer/i;
-const ALLOWED_TOP = new Set(['kind', 'format', 'id', 'name', 'revision', 'description', 'environments', 'links', 'folders', '$schema']);
+const ALLOWED_TOP = new Set(['kind', 'format', 'id', 'name', 'revision', 'description', 'environments', 'links', 'folders', 'inbox', '$schema']);
+
+/** Keys that look like credentials, anywhere in a value: a profile must never carry them. */
+function secretPaths(v: unknown, path: string): string[] {
+  if (!v || typeof v !== 'object') return [];
+  return Object.entries(v as Record<string, unknown>).flatMap(([k, x]) => [...(SECRET.test(k) ? [`${path}.${k}`] : []), ...secretPaths(x, `${path}.${k}`)]);
+}
+
+/** The Dev Inbox section: only known fields of the right type; anything else is a warning. */
+export function readInbox(raw: unknown, errors: string[], warnings: string[]): InboxDefaults | undefined {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    errors.push(`"inbox" must be an object, not ${kindOf(raw)}.`);
+    return undefined;
+  }
+  const secrets = secretPaths(raw, 'inbox');
+  if (secrets.length) {
+    errors.push(`"${secrets[0]}": tokens and passwords never go in a profile. Each person enters them in the Dev Inbox wizard.`);
+    return undefined;
+  }
+  const r = raw as Record<string, Record<string, unknown> | undefined>;
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+  const texts = (path: string, v: unknown) => {
+    if (v === undefined) return undefined;
+    if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) {
+      errors.push(`"${path}" must be a list of text.`);
+      return undefined;
+    }
+    const out = v.map((x) => x.trim()).filter(Boolean);
+    return out.length ? out : undefined;
+  };
+  const url = (path: string, v: unknown) => {
+    const t = text(v);
+    if (t && !/^(https?:\/\/)?[\w.-]+(:\d+)?(\/\S*)?$/i.test(t)) {
+      warnings.push(`"${path}" skipped: "${t}" is not a host or http(s) address.`);
+      return undefined;
+    }
+    return t;
+  };
+  for (const k of Object.keys(r)) if (!['jira', 'gitlab', 'microsoft'].includes(k)) warnings.push(`Ignored "inbox.${k}".`);
+  const out: InboxDefaults = {};
+  if (r.jira) {
+    const boards = Array.isArray(r.jira.boards)
+      ? r.jira.boards.flatMap((b, i) => {
+          const o = (typeof b === 'number' ? { id: b } : b) as { id?: unknown; name?: unknown };
+          const id = Number(o?.id);
+          if (!Number.isInteger(id) || id <= 0) {
+            warnings.push(`"inbox.jira.boards[${i}]" skipped: needs a numeric board id.`);
+            return [];
+          }
+          return [{ id, ...(text(o.name) ? { name: text(o.name) } : {}) }];
+        })
+      : undefined;
+    const site = url('inbox.jira.site', r.jira.site);
+    const approvalStatuses = texts('inbox.jira.approvalStatuses', r.jira.approvalStatuses);
+    out.jira = { ...(site ? { site } : {}), ...(boards?.length ? { boards } : {}), ...(approvalStatuses ? { approvalStatuses } : {}) };
+  }
+  if (r.gitlab) {
+    const gUrl = url('inbox.gitlab.url', r.gitlab.url);
+    const groups = texts('inbox.gitlab.groups', r.gitlab.groups);
+    const projects = texts('inbox.gitlab.projects', r.gitlab.projects);
+    out.gitlab = { ...(gUrl ? { url: gUrl } : {}), ...(groups ? { groups } : {}), ...(projects ? { projects } : {}) };
+  }
+  if (r.microsoft) {
+    const m = r.microsoft;
+    const flag = (k: 'teams' | 'mail' | 'calendar') => (typeof m[k] === 'boolean' ? { [k]: m[k] as boolean } : {});
+    out.microsoft = { ...(text(m.tenant) ? { tenant: text(m.tenant) } : {}), ...(text(m.clientId) ? { clientId: text(m.clientId) } : {}), ...flag('teams'), ...flag('mail'), ...flag('calendar') };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 const ALLOWED_ENV = new Set(['list', 'components', 'links']);
 const PERSONAL_ENV = new Set(['deployCommands', 'afterDeploy']);
 
@@ -188,6 +265,7 @@ function readProfile(text: string): ParsedProfile {
     })
     .map((b) => ({ name: String(b.name || b.url), url: b.url, ...(b.note ? { note: String(b.note) } : {}) }));
   const folders = Array.isArray(raw.folders) ? raw.folders.filter((f): f is string => typeof f === 'string' && f.trim().length > 1) : undefined;
+  const inbox = readInbox(raw.inbox, errors, warnings);
   if (errors.length) return { errors, warnings };
   return {
     errors,
@@ -202,6 +280,7 @@ function readProfile(text: string): ParsedProfile {
       environments: { list, components, links },
       ...(teamLinks.length ? { links: teamLinks } : {}),
       ...(folders?.length ? { folders } : {}),
+      ...(inbox ? { inbox } : {}),
     },
   };
 }
@@ -249,6 +328,10 @@ export function diffProfile(before: TeamProfile | undefined, after: TeamProfile)
   const details: string[] = [];
   if (before && before.name !== after.name) details.push(`Name: ${before.name} → ${after.name}`);
   if (before && (before.description ?? '') !== (after.description ?? '')) details.push('Description changed');
+  if (JSON.stringify(before?.inbox ?? null) !== JSON.stringify(after.inbox ?? null)) {
+    const parts = (['jira', 'gitlab', 'microsoft'] as const).filter((k) => JSON.stringify(before?.inbox?.[k] ?? null) !== JSON.stringify(after.inbox?.[k] ?? null));
+    details.push(`Dev Inbox defaults ${before?.inbox ? 'changed' : 'added'}: ${parts.map((k) => (k === 'microsoft' ? 'Teams/Outlook' : k === 'jira' ? 'Jira' : 'GitLab')).join(', ')}`);
+  }
   const same = !details.length && Object.values(d).every((c) => !c.added.length && !c.removed.length && !c.changed.length);
   return { ...d, details, same };
 }
@@ -273,7 +356,7 @@ export function revertProfile(profiles: StoredProfile[], id: string, now = new D
 }
 
 /** A profile file from environment settings (yours or an imported profile's), ready to share. */
-export function exportProfile(meta: { id: string; name: string; revision?: number; description?: string; folders?: string[] }, env: EnvSettings | TeamProfile['environments'], links?: Bookmark[]): TeamProfile {
+export function exportProfile(meta: { id: string; name: string; revision?: number; description?: string; folders?: string[]; inbox?: InboxDefaults }, env: EnvSettings | TeamProfile['environments'], links?: Bookmark[]): TeamProfile {
   return {
     kind: PROFILE_KIND,
     format: PROFILE_FORMAT,
@@ -284,6 +367,7 @@ export function exportProfile(meta: { id: string; name: string; revision?: numbe
     environments: { list: env.list, components: env.components, links: env.links },
     ...(links?.length ? { links } : {}),
     ...(meta.folders?.length ? { folders: meta.folders } : {}),
+    ...(meta.inbox ? { inbox: meta.inbox } : {}),
   };
 }
 

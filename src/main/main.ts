@@ -162,6 +162,14 @@ function registerIpc(): void {
     return r.filePath;
   });
 
+  // Team defaults for `dev-inbox wizard --profile`: hosts and boards only (profiles never carry tokens).
+  handle('profile:inboxFile', (_e, p: { id: string; name: string; inbox: unknown }) => {
+    const dir = join(dataDir(), 'profiles');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = join(dir, `${String(p.id).replace(/[^\w.-]/g, '-')}.inbox.json`);
+    writeFileSync(file, `${JSON.stringify({ name: p.name, inbox: p.inbox }, null, 2)}\n`, { mode: 0o600 });
+    return file;
+  });
   handle('inbox:find', () => inbox.find());
   on('settings:open', () => openSettings());
 

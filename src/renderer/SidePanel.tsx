@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { componentsFor, linksFor, type EnvSettings, type ResolvedLink } from '../shared/envs.js';
 import { applyProfile, diffProfile, exportProfile, parseProfile, revertProfile, slug, type ParsedProfile, type StoredProfile } from '../shared/profiles.js';
-import { DEV_INBOX_INSTALL, DEV_INBOX_REF, devInboxUpdate } from '../shared/links.js';
+import { checkoutDir, DEV_INBOX_INSTALL, DEV_INBOX_REF, devInboxUpdate, olderThan } from '../shared/links.js';
 import { normalizeUrl } from '../shared/osc.js';
 import type { BrowserState, InboxCandidate, InboxStatus, Settings } from '../shared/types.js';
 import { api } from './api.js';
@@ -99,7 +99,26 @@ export function SidePanel(props: {
   );
 }
 
-function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSession }: Parameters<typeof SidePanel>[0]) {
+/** "Jira (2 boards), GitLab (1 group), Teams/Outlook" for the profile preview. */
+export function inboxSummary(i: NonNullable<StoredProfile['inbox']>): string {
+  const n = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`;
+  return [
+    i.jira && `Jira${i.jira.boards?.length ? ` (${n(i.jira.boards.length, 'board')})` : ''}`,
+    i.gitlab && `GitLab${i.gitlab.groups?.length ? ` (${n(i.gitlab.groups.length, 'group')})` : ''}`,
+    i.microsoft && 'Teams/Outlook',
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+/** `dev-inbox wizard`, with the active team profile's defaults (hosts, boards, groups) when it has some. */
+export async function wizardCommand(cmd: string, profile?: StoredProfile): Promise<string> {
+  if (!profile?.inbox) return `${cmd} wizard`;
+  const file = await api.profileInboxFile({ id: profile.id, name: profile.name, inbox: profile.inbox });
+  return `${cmd} wizard --profile '${file.replace(/'/g, `'\\''`)}'`;
+}
+
+function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSession, activeProfile }: Parameters<typeof SidePanel>[0]) {
   const [miss, setMiss] = useState<string>();
   const cards = [...inbox.cards.values()].sort((a, b) => b.at.localeCompare(a.at));
   const sessions = [...inbox.sessions.values()].sort((a, b) => b.at.localeCompare(a.at));
@@ -108,7 +127,9 @@ function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSessi
   const actions = (
     <div className="inbox-actions">
       <button onClick={() => runInTab(cmd)} title="The full Dev Inbox in a new tab">Full inbox</button>
-      <button onClick={() => runInTab(`${cmd} wizard`)} title="Connect GitLab, Jira and more">Setup</button>
+      <button onClick={() => void wizardCommand(cmd, activeProfile).then(runInTab)} data-inbox-setup title={activeProfile?.inbox ? `Connect Jira, GitLab, Teams and Outlook with the defaults of ${activeProfile.name} (you type only your tokens)` : 'Connect Jira, GitLab, Teams, Outlook and more'}>
+        Setup
+      </button>
       <button onClick={() => runInTab(`${cmd} doctor`)} title="What works and what to fix">Doctor</button>
       <button onClick={() => runInTab(`${cmd} doctor --copy`)} title="Doctor report without hosts, e-mails, tokens or your home path, copied for a bug report">Copy report</button>
       <button onClick={() => api.inboxRestart()} title="Restart the event stream">↻</button>
@@ -141,7 +162,13 @@ function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSessi
       ))}
       {cards.some((c) => c.synthetic) && (
         <div className="notice synthetic">
-          SYNTHETIC DATA: no real sources are connected yet. <a onClick={() => runInTab(`${cmd} wizard`)}>Connect GitLab or Jira</a>
+          SYNTHETIC DATA: no real sources are connected yet. <a onClick={() => void wizardCommand(cmd, activeProfile).then(runInTab)}>Connect Jira, GitLab or Teams</a>
+        </div>
+      )}
+      {status.state === 'running' && olderThan(status.version, DEV_INBOX_REF) && (
+        <div className="notice" data-inbox-older>
+          Dev Inbox {status.version} works. {DEV_INBOX_REF} adds Jira and GitLab without MCP, Teams and Outlook.{' '}
+          <a onClick={() => runInTab(devInboxUpdate(checkoutDir(cmd)))} title={devInboxUpdate(checkoutDir(cmd))}>Update in a tab</a>
         </div>
       )}
       {miss && <div className="notice">{miss}</div>}
@@ -514,6 +541,7 @@ function ProfileBar({ settings, active }: { settings: Settings; active?: StoredP
                   <ul className="small warn">{preview.parsed.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
                 )}
                 {p.folders?.length ? <p className="muted small">Picked automatically in folders containing: {p.folders.join(', ')}</p> : null}
+                {p.inbox ? <p className="muted small" data-profile-inbox>Dev Inbox defaults: {inboxSummary(p.inbox)}. Setup in the Inbox panel uses them; each person types only their own tokens.</p> : null}
                 <p className="muted small">Profiles carry no tokens, cookies, personal links, commands or deploy patterns. Your own environments and deploy settings stay as they are.</p>
               </>
             )
