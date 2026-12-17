@@ -333,6 +333,14 @@ export type MenuAction =
   | 'next-attention'
   | 'copy-output'
   | 'external-page'
+  | 'reopen-closed'
+  | 'zoom-pane'
+  | 'balance-splits'
+  | 'move-tab-left'
+  | 'move-tab-right'
+  | 'pane-back'
+  | 'pane-forward'
+  | 'go-to'
   | `tab-${number}`;
 
 export interface ViperApi {

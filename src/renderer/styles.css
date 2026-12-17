@@ -49,7 +49,10 @@ body.dragging .term-host, body.dragging .browser-area { pointer-events: none; }
 [data-art='on'] .workspace::before { content: ''; position: absolute; right: 2%; bottom: 3%; width: min(30vh, 24%); aspect-ratio: 1; background: url('./assets/snake.png') center / contain no-repeat; opacity: 0.055; filter: saturate(0.6); pointer-events: none; }
 [data-theme='daylight'][data-art='on'] .workspace::before { opacity: 0.07; }
 [data-theme='matrix'][data-art='on'] .workspace::before { opacity: 0.08; filter: grayscale(1) sepia(1) hue-rotate(70deg) saturate(4); }
-.tab-body { flex: 1; min-width: 0; min-height: 0; }
+.tab-body { flex: 1; min-width: 0; min-height: 0; position: relative; }
+/* ⇧⌘↩: one pane fills the tab; the others keep running behind it. */
+.tab-body.zoom .pane.zoomed { position: absolute; inset: 0; z-index: 5; }
+.tab-body.zoom .pane:not(.zoomed), .tab-body.zoom .divider { visibility: hidden; }
 .split { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; }
 .split.row { flex-direction: row; }
 .split.column { flex-direction: column; }

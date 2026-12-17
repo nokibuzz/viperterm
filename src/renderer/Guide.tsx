@@ -244,7 +244,7 @@ export function GuideView({ g, runInTab, insertEnvExample, installSkills, openVi
   return (
     <div className="guide" data-guide>
       <p className="muted small">
-        {done} ready{todo ? ` · ${todo} to do` : ''}. Checks update live. Keys: ⇧⌘P palette · ⌘J next tab that needs you · ⌘R history.
+        {done} ready{todo ? ` · ${todo} to do` : ''}. Checks update live. Keys: ⇧⌘P palette · ⌘P go to anything · ⌘J next tab that needs you · ⌥⌘[ back · ⌘R history.
       </p>
       {steps.map((s) => (
         <div key={s.id} className={`guide-step ${s.state}`} data-guide-step={s.id} data-state={s.state}>

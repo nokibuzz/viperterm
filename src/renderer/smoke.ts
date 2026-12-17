@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
-import type { TopicId } from '../shared/quiz.js';
+import { QUESTIONS, type TopicId } from '../shared/quiz.js';
+import snakeLogo from './assets/snake.png';
 import { skillInstallCommand } from '../shared/tabs.js';
 import { applyProfile, parseProfile } from '../shared/profiles.js';
 import type { MenuAction, Settings } from '../shared/types.js';
@@ -21,7 +22,7 @@ export interface SmokeCtx {
   setFx: Dispatch<SetStateAction<{ snow?: boolean; matrix?: boolean }>>;
   setGame: Dispatch<SetStateAction<'quiz' | 'snake' | 'sprint' | 'about' | undefined>>;
   openQuiz: (topic?: TopicId) => void;
-  setPalette: Dispatch<SetStateAction<'commands' | 'history' | 'agents' | undefined>>;
+  setPalette: Dispatch<SetStateAction<'commands' | 'history' | 'agents' | 'goto' | undefined>>;
   getAgents: () => string[];
   nextAttention: () => void;
   copyOutput: () => void;
@@ -131,6 +132,184 @@ async function runGifDemo(ctx: () => SmokeCtx): Promise<void> {
 }
 
 /**
+ * VIPERTERM_DEMO=promo: frames for the portfolio trailer (promo-00001.png …, times in result.json). The app
+ * plays the trailer itself: a title card fades in, the window zooms in, then vt snow, vt matrix, vt quiz,
+ * the Matrix and Viper themes, an agent that needs you, the Inbox and Go to anything, and an end card.
+ * Run it with the same throwaway HOME as the gif demo.
+ */
+async function runPromoDemo(ctx: () => SmokeCtx): Promise<void> {
+  const t0 = Date.now();
+  const first = await until(() => ctx().terminals.all()[0], 10000);
+  if (!first || !(await until(() => first.prompts.length > 0, 20000))) return api.smokeResult({ ok: false, demo: true });
+  clickButton('Not now');
+  const write = (p: TermPane, text: string) => api.ptyWrite(p.id, text);
+  write(first, 'mkdir -p ~/src && cd ~/src && rm -rf payments-api && git init -q -b main payments-api && cd payments-api && touch README.md && git add . && git -c user.name=Demo -c user.email=demo@example.com commit -qm "Add refund endpoint" && git switch -qc feat/refund-idempotency && touch RefundService.java RefundServiceTest.java && clear\r');
+  await until(() => first.git.branch === 'feat/refund-idempotency', 8000);
+
+  // The stage: a dark backdrop, the app as a window inside it, a title card and a caption.
+  const style = document.createElement('style');
+  style.textContent = `
+    html, body { background: radial-gradient(120% 90% at 50% 40%, #12301d 0%, #07110b 55%, #030604 100%) !important; }
+    #root { transform-origin: 50% 50%; transition: transform 1.6s cubic-bezier(.2,.7,.1,1), opacity 1s ease, filter 1s ease, border-radius 1.6s ease;
+            border-radius: 18px; overflow: hidden; box-shadow: 0 30px 90px rgba(0,0,0,.65), 0 0 0 1px rgba(120,220,150,.18); }
+    #root.promo-small { transform: scale(.62); }
+    #root.promo-hidden { opacity: 0; }
+    #root.promo-full { border-radius: 0; box-shadow: none; }
+    #root.promo-dim { filter: blur(6px) brightness(.35); transform: scale(.94); }
+    .promo-card { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+                  z-index: 99999; pointer-events: none; opacity: 0; transition: opacity 1.1s ease, transform 1.4s ease; transform: scale(.96);
+                  font-family: -apple-system, 'SF Pro Display', system-ui, sans-serif; color: #e9f5ec; text-align: center; }
+    .promo-card.on { opacity: 1; transform: scale(1); }
+    .promo-card img { width: 132px; height: 132px; filter: drop-shadow(0 0 28px rgba(80,220,120,.55)); }
+    .promo-card h1 { margin: 0; font-size: 76px; font-weight: 800; letter-spacing: -1.5px;
+                     background: linear-gradient(90deg, #7dffa4, #2fd46b 45%, #e0464f); -webkit-background-clip: text; color: transparent; }
+    .promo-card p { margin: 0; font-size: 25px; color: #b9d6c1; }
+    .promo-card .small { font-size: 19px; color: #7fa68a; letter-spacing: .3px; }
+    .promo-card .url { margin-top: 10px; font: 600 22px 'SF Mono', Menlo, monospace; color: #7dffa4; padding: 9px 18px;
+                       border: 1px solid rgba(125,255,164,.35); border-radius: 12px; background: rgba(10,30,16,.7); }
+    .promo-cap { position: fixed; left: 50%; bottom: 46px; transform: translate(-50%, 14px); z-index: 99998; pointer-events: none; opacity: 0;
+                 transition: opacity .6s ease, transform .6s ease; padding: 13px 24px; border-radius: 14px; white-space: nowrap;
+                 font: 600 24px -apple-system, system-ui, sans-serif; color: #eafff0; background: rgba(6,20,11,.86);
+                 border: 1px solid rgba(125,255,164,.35); box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+    .promo-cap.on { opacity: 1; transform: translate(-50%, 0); }
+    .promo-cap kbd, .promo-cap code { font: 600 21px 'SF Mono', Menlo, monospace; color: #7dffa4; }
+  `;
+  document.head.appendChild(style);
+  const root = document.getElementById('root')!;
+  root.classList.add('promo-small', 'promo-hidden');
+  const card = document.createElement('div');
+  card.className = 'promo-card';
+  card.innerHTML = `<img src="${snakeLogo}" alt=""><h1>ViperTerm</h1><p>The Mac terminal for developers who work with coding agents</p>`;
+  document.body.appendChild(card);
+  const cap = document.createElement('div');
+  cap.className = 'promo-cap';
+  document.body.appendChild(cap);
+  const caption = async (html?: string) => {
+    cap.classList.remove('on');
+    if (!html) return;
+    await sleep(350);
+    cap.innerHTML = html;
+    cap.classList.add('on');
+  };
+  const typeSlow = async (p: TermPane, text: string, ms = 85) => {
+    for (const ch of text) {
+      write(p, ch);
+      await sleep(ms);
+    }
+  };
+  const run = async (p: TermPane, text: string) => {
+    await typeSlow(p, text);
+    await sleep(250);
+    write(p, '\r');
+  };
+  await sleep(1500);
+
+  const frames: { file: string; t: number }[] = [];
+  let recording = true;
+  const recorder = (async () => {
+    while (recording) {
+      const file = `promo-${String(frames.length + 1).padStart(5, '0')}`;
+      const t = Date.now();
+      await api.smokeShot(file);
+      frames.push({ file: `${file}.png`, t });
+      await sleep(30);
+    }
+  })();
+
+  // 1. Title card fades in, then the app fades in as a window and zooms to full size.
+  await sleep(500);
+  card.classList.add('on');
+  await sleep(2600);
+  card.classList.remove('on');
+  await sleep(500);
+  root.classList.remove('promo-hidden');
+  await sleep(1300);
+  root.classList.remove('promo-small');
+  root.classList.add('promo-full');
+  await sleep(1500);
+  first.focus();
+
+  // 2. vt snow, 3. vt matrix.
+  await caption('Fun built in: <code>vt snow</code>');
+  await run(first, 'vt snow');
+  await sleep(3200);
+  ctx().setFx({});
+  await caption('<code>vt matrix</code>');
+  await run(first, 'clear; vt matrix');
+  await sleep(3200);
+  ctx().setFx({});
+
+  // 4. vt quiz: interview practice, a right answer.
+  await caption('Interview practice between builds: <code>vt quiz</code>');
+  await run(first, 'clear; vt quiz');
+  await until(() => document.querySelector('[data-quiz="topics"]'), 3000);
+  await sleep(1400);
+  [...document.querySelectorAll('[data-quiz="topics"] button')].find((b) => /Spring/.test(b.textContent ?? ''))?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await until(() => document.querySelector('.quiz-q'), 3000);
+  await sleep(2000);
+  const qText = document.querySelector('.quiz-q')?.textContent ?? '';
+  const right = QUESTIONS.find((x) => x.q === qText)?.options[0];
+  [...document.querySelectorAll('.quiz-options button')].find((b) => right && (b.textContent ?? '').includes(right))?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await sleep(2400);
+  ctx().setGame(undefined);
+
+  // 5. The Matrix theme, 6. the Viper theme with its background art.
+  await caption('Themes: Matrix…');
+  ctx().saveSettings({ theme: 'matrix' });
+  await sleep(300);
+  first.focus();
+  await run(first, 'clear; git log --oneline -3; ls');
+  await sleep(2600);
+  await caption('…or the Viper');
+  ctx().saveSettings({ theme: 'viper', backgroundArt: true });
+  await sleep(2400);
+
+  // 7. An agent in a split: the tab says what it works on, then turns red when it needs you.
+  await caption('Every tab shows what your agent is doing');
+  write(first, 'clear\r');
+  ctx().actions.current('split-right');
+  const second = await until(() => ctx().terminals.all()[1]?.prompts.length && ctx().terminals.all()[1], 15000);
+  if (second) {
+    await sleep(400);
+    await run(second, 'claude');
+    await until(() => second.agent === 'Claude Code', 8000);
+    await sleep(2200);
+    ctx().actions.current('focus-left');
+    await caption('…and turns red when it needs you');
+    await until(() => second.status() === 'attention', 9000);
+    await sleep(2000);
+    await caption('<kbd>⌘J</kbd> jumps right to it');
+    await sleep(900);
+    ctx().nextAttention();
+    await sleep(1800);
+  }
+
+  // 8. The Inbox: merge requests, Jira and alerts next to the shell (synthetic demo cards).
+  await caption('Merge requests, Jira and alerts in one Inbox');
+  ctx().setSide('inbox');
+  await until(() => ctx().inboxRef.current.cards.size > 0, 15000);
+  await sleep(3000);
+  ctx().setSide(undefined);
+
+  // 9. Go to anything.
+  await caption('<kbd>⌘P</kbd> go to any pane, agent or card');
+  ctx().setPalette('goto');
+  await sleep(2600);
+  ctx().setPalette(undefined);
+  await caption();
+
+  // 10. End card.
+  root.classList.add('promo-dim');
+  card.innerHTML = `<img src="${snakeLogo}" alt=""><h1>ViperTerm</h1><p>Agents, inbox and shell in one window</p><p class="small">Free · macOS · Apple Silicon and Intel</p><div class="url">github.com/nokibuzz/viperterm</div>`;
+  await sleep(300);
+  card.classList.add('on');
+  await sleep(3800);
+  recording = false;
+  await recorder;
+  api.smokeResult({ ok: true, demo: true, gif: frames, passed: 0, total: 0, seconds: Math.round((Date.now() - t0) / 1000), checks: [] });
+}
+
+/**
  * VIPERTERM_DEMO: a demo scene for README and portfolio screenshots. Run it with a throwaway HOME that has a
  * plain prompt and a stand-in `claude` script (see README → Development), so no real name or host shows.
  */
@@ -185,7 +364,7 @@ async function runDemo(ctx: () => SmokeCtx): Promise<void> {
 }
 
 export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
-  if (api.smokeDemo) return api.smokeDemoKind === 'gif' ? runGifDemo(ctx) : runDemo(ctx);
+  if (api.smokeDemo) return api.smokeDemoKind === 'gif' ? runGifDemo(ctx) : api.smokeDemoKind === 'promo' ? runPromoDemo(ctx) : runDemo(ctx);
   const checks: { name: string; ok: boolean; detail?: unknown }[] = [];
   const check = (name: string, ok: unknown, detail?: unknown) => checks.push({ name, ok: !!ok, detail });
   const t0 = Date.now();
@@ -308,6 +487,36 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await sleep(200);
     ctx().actions.current('close');
     check('close pane returns to one pane', await until(() => ctx().terminals.all().length === 1, 5000));
+    ctx().actions.current('focus-left');
+    await sleep(300);
+
+    // Reopen the closed pane, zoom it, go back to the pane before, Go to Anything.
+    const tabOf = () => ctx().getTabs().find((t) => JSON.stringify(t.layout).includes(p.id));
+    ctx().actions.current('reopen-closed');
+    check('⇧⌘T reopens the closed pane in the split', await until(() => ctx().terminals.all().length === 2 && tabOf()?.active !== p.id, 8000), ctx().terminals.all().length);
+    const reopened = ctx().terminals.get(tabOf()!.active)!;
+    await until(() => reopened.prompts.length > 0 && screen(reopened).trim().length > 0, 8000);
+    const colsBefore = reopened.term.cols;
+    const textBefore = screen(reopened).trim().slice(0, 80);
+    ctx().actions.current('zoom-pane');
+    const zoomed = await until(() => {
+      const z = document.querySelector('.tab-body.zoom .pane.zoomed') as HTMLElement | null;
+      const body = z?.closest('.tab-body') as HTMLElement | null;
+      return z && body && Math.abs(z.getBoundingClientRect().width - body.getBoundingClientRect().width) < 2;
+    }, 3000);
+    check('⇧⌘↩ zooms the pane to fill the tab', zoomed && (await until(() => reopened.term.cols > colsBefore * 1.6, 3000)), { colsBefore, cols: reopened.term.cols, textBefore, text: screen(reopened).trim().slice(0, 80), cwd: reopened.cwd });
+    await sleep(600);
+    await api.smokeShot('zoom');
+    ctx().actions.current('pane-back');
+    check('⌥⌘[ goes back to the pane before, and leaves zoom', await until(() => tabOf()?.active === p.id && !document.querySelector('.tab-body.zoom'), 3000), tabOf()?.active);
+    ctx().setPalette('goto');
+    const gotoLabels = () => [...document.querySelectorAll('.palette-item .label')].map((e) => e.textContent ?? '');
+    check('⌘P lists every pane', await until(() => document.querySelector('.palette input[placeholder^="Go to"]') && document.querySelectorAll('.palette-item[class*="palette-item"]').length >= 2, 2000), gotoLabels().slice(0, 4));
+    ctx().setPalette(undefined);
+    ctx().actions.current('pane-forward');
+    await until(() => tabOf()?.active !== p.id, 2000);
+    ctx().actions.current('close');
+    await until(() => ctx().terminals.all().length === 1, 5000);
     ctx().actions.current('focus-left');
     await sleep(300);
 

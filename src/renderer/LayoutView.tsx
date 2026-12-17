@@ -4,7 +4,7 @@ import { api } from './api.js';
 import { formatDuration, type Terminals } from './terminals.js';
 
 /** Renders a tab's split tree. Each leaf hosts an existing terminal element; nothing is re-created on resize. */
-export function LayoutView(props: { node: LayoutNode; path?: string; terminals: Terminals; active: string; onFocus: (id: string) => void; onRatio: (path: string, ratio: number) => void; findFor?: string; findBar?: React.ReactNode }) {
+export function LayoutView(props: { node: LayoutNode; path?: string; terminals: Terminals; active: string; onFocus: (id: string) => void; onRatio: (path: string, ratio: number) => void; findFor?: string; findBar?: React.ReactNode; zoomed?: string }) {
   const { node, path = '' } = props;
   if (node.type === 'pane') return <PaneHost id={node.id} {...props} />;
   return (
@@ -40,7 +40,7 @@ function Divider({ dir, onRatio }: { dir: 'row' | 'column'; onRatio: (r: number)
   return <div ref={ref} className={`divider ${dir}`} onPointerDown={onDown} />;
 }
 
-function PaneHost({ id, terminals, active, onFocus, findFor, findBar }: { id: string; terminals: Terminals; active: string; onFocus: (id: string) => void; findFor?: string; findBar?: React.ReactNode }) {
+function PaneHost({ id, terminals, active, onFocus, findFor, findBar, zoomed }: { id: string; terminals: Terminals; active: string; onFocus: (id: string) => void; findFor?: string; findBar?: React.ReactNode; zoomed?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const pane = terminals.get(id);
   useEffect(() => {
@@ -51,7 +51,7 @@ function PaneHost({ id, terminals, active, onFocus, findFor, findBar }: { id: st
   const running = !!pane.current;
   const failed = !running && last?.exit !== undefined && last.exit !== 0;
   return (
-    <div className={`pane ${id === active ? 'active' : ''}`} onMouseDown={() => onFocus(id)}>
+    <div className={`pane ${id === active ? 'active' : ''} ${id === zoomed ? 'zoomed' : ''}`} onMouseDown={() => onFocus(id)} data-pane={id}>
       <div className="pane-term" ref={host} />
       {findFor === id && findBar}
       <div className="pane-foot">

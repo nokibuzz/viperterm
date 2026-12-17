@@ -67,3 +67,22 @@ export function neighbor(node: LayoutNode, id: string, dir: 'left' | 'right' | '
   }
   return best?.id;
 }
+
+/** The direction of the split that holds `id` directly: where a reopened pane goes back. */
+export function parentDir(node: LayoutNode, id: string): 'row' | 'column' | undefined {
+  if (node.type === 'pane') return undefined;
+  if ((node.a.type === 'pane' && node.a.id === id) || (node.b.type === 'pane' && node.b.id === id)) return node.dir;
+  return parentDir(node.a, id) ?? parentDir(node.b, id);
+}
+
+/** How many panes sit side by side along `dir` in this subtree. */
+function span(node: LayoutNode, dir: 'row' | 'column'): number {
+  return node.type === 'split' && node.dir === dir ? span(node.a, dir) + span(node.b, dir) : 1;
+}
+
+/** Equal sizes: every pane in a row (or column) of splits gets the same share. */
+export function balance(node: LayoutNode): LayoutNode {
+  if (node.type === 'pane') return node;
+  const a = span(node.a, node.dir);
+  return { ...node, ratio: a / (a + span(node.b, node.dir)), a: balance(node.a), b: balance(node.b) };
+}
