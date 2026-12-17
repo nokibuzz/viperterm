@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { bookmarkGroups, DEV_INBOX_INSTALL, type Bookmark, type BookmarkSettings } from '../shared/links.js';
-import { LinkActions } from './SidePanel.js';
-import type { InboxStatus } from '../shared/types.js';
+import { entraLine, LinkActions } from './SidePanel.js';
+import type { BrowserSettings, InboxStatus, InstalledBrowser, ShellAssist, ShellAssistInfo, SignInStatus } from '../shared/types.js';
+import { IT_REQUEST } from '../shared/signin.js';
 import { api } from './api.js';
 
 /** Links panel: your quick links, then the built-in AI tools and learning lists (can be hidden). */
@@ -65,13 +66,65 @@ export interface GuideState {
   envLinks: number;
   bookmarks: BookmarkSettings;
   browserEnv: boolean;
+  /** Synthetic demo cards are on (Guide → Show demo). */
+  demo: boolean;
+  /** Dev Inbox has a setup (from its "ready" line; undefined for Dev Inbox before 0.4). */
+  configured?: boolean;
+  /** Browser for pages whose sign-in refuses the panel; "" is the Mac's default. */
+  browserApp: string;
+  externalHosts: string[];
+  shellAssist: ShellAssist;
 }
 
-type Step = { id: string; title: string; state: 'ok' | 'todo' | 'info'; text: string; action?: { label: string; run: () => void } };
+const ASSIST_PARTS: { key: keyof ShellAssist; label: string; title: string }[] = [
+  { key: 'autosuggest', label: 'Suggestions', title: 'Gray suggestion from your history as you type; → accepts (zsh)' },
+  { key: 'highlight', label: 'Syntax colors', title: 'Unknown commands red, strings yellow, while you type (zsh)' },
+  { key: 'autocorrect', label: 'Typo fixes', title: '"correct gti to git?", and the closest commands for an unknown one' },
+  { key: 'completion', label: 'Completion', title: 'Menu completion, case-insensitive matches; Up/Down search the history for what you typed' },
+  { key: 'tools', label: 'fzf, zoxide', title: 'Ctrl+R fuzzy history, Ctrl+T files, z <folder>: when you installed them' },
+];
+
+/** Turn each part of the shell assist on or off (new tabs). */
+function AssistPick({ value }: { value: ShellAssist }) {
+  return (
+    <div className="assist-pick" data-assist-pick>
+      {ASSIST_PARTS.map((p) => (
+        <label key={p.key} title={p.title}>
+          <input type="checkbox" checked={value[p.key]} data-assist={p.key} onChange={(e) => void api.saveSettings({ shellAssist: { ...value, [p.key]: e.target.checked } })} /> {p.label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+type Step = { id: string; title: string; state: 'ok' | 'todo' | 'info'; text: string; action?: { label: string; run: () => void }; action2?: { label: string; run: () => void }; extra?: React.ReactNode };
+
+/** Pick the browser for "open outside": only browsers found in Applications are listed. */
+export function BrowserPick({ value, onChange }: { value: string; onChange: (app: string) => void }) {
+  const [found, setFound] = useState<InstalledBrowser[]>([]);
+  useEffect(() => void api.browsersInstalled().then(setFound), []);
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} data-browser-pick title="Where pages open outside ViperTerm">
+      <option value="">Default browser of this Mac</option>
+      {found.map((b) => (
+        <option key={b.name} value={b.name}>
+          {b.name}
+        </option>
+      ))}
+      {value && !found.some((b) => b.name === value) && <option value={value}>{value} (not found)</option>}
+    </select>
+  );
+}
 
 /** Guide: what ViperTerm needs to work fully, checked live where it can be. */
-export function GuideView({ g, runInTab, insertEnvExample, installSkills, openView }: { g: GuideState; runInTab: (cmd: string) => void; insertEnvExample: () => void; installSkills: () => void; openView: (v: 'links' | 'envs' | 'inbox') => void }) {
+export function GuideView({ g, runInTab, insertEnvExample, installSkills, openView, setup }: { g: GuideState; runInTab: (cmd: string) => void; insertEnvExample: () => void; installSkills: () => void; openView: (v: 'links' | 'envs' | 'inbox') => void; setup?: () => void }) {
   const [copied, setCopied] = useState<string>();
+  const [signIn, setSignIn] = useState<SignInStatus>();
+  useEffect(() => void api.browserSignIn?.().then(setSignIn), []);
+  const [assist, setAssist] = useState<ShellAssistInfo>();
+  useEffect(() => void api.shellAssistInfo?.().then(setAssist), []);
+  const shellName = g.shell.split('/').pop() ?? 'zsh';
+  const missingTools = assist ? [!assist.fzf && 'fzf', !assist.zoxide && 'zoxide'].filter(Boolean) : [];
   const copy = (id: string, text: string) => {
     void navigator.clipboard.writeText(text);
     setCopied(id);
@@ -86,6 +139,19 @@ export function GuideView({ g, runInTab, insertEnvExample, installSkills, openVi
         ? `Active in ${g.shell.split('/').pop()}: command marks, exit codes, folder, tab names.`
         : `Not active in this tab. It works with zsh and bash; check "shell" and "shellIntegration" in settings.`,
       action: g.integration ? undefined : { label: 'Open settings', run: () => api.openSettingsFile() },
+    },
+    {
+      id: 'assist',
+      title: 'Shell assist',
+      state: g.integration && Object.values(g.shellAssist).some(Boolean) ? 'ok' : 'info',
+      text:
+        (shellName === 'bash'
+          ? 'bash: completion without case, Up/Down search the history for what you typed, typo fixes for folders (cd), fzf and zoxide when installed. Suggestions as you type and syntax colors need zsh.'
+          : 'zsh: a gray suggestion from your history as you type (→ accepts), syntax colors, "correct gti to git?", menu completion, and Up/Down search the history for what you typed. Plugins you load yourself (oh-my-zsh) are not loaded twice.') +
+        (missingTools.length ? ` Optional: brew install ${missingTools.join(' ')} for Ctrl+R fuzzy history and z <folder>.` : '') +
+        ' Changes apply to new tabs.',
+      extra: <AssistPick value={g.shellAssist} />,
+      action: missingTools.length ? { label: `Install ${missingTools.join(' + ')}`, run: () => runInTab(`brew install ${missingTools.join(' ')}`) } : undefined,
     },
     {
       id: 'agents',
@@ -105,9 +171,13 @@ export function GuideView({ g, runInTab, insertEnvExample, installSkills, openVi
     {
       id: 'inbox',
       title: 'Dev Inbox',
-      state: inboxOk ? 'ok' : 'todo',
+      state: inboxOk && g.configured !== false ? 'ok' : 'todo',
       text: inboxOk
-        ? `Running${g.inbox.state === 'running' && g.inbox.version ? ` (dev-inbox ${g.inbox.version})` : ''}. Setup connects GitLab or Jira; until then it shows synthetic data. Doctor tests each source with a real query.`
+        ? `Running${g.inbox.state === 'running' && g.inbox.version ? ` (dev-inbox ${g.inbox.version})` : ''}. ${
+            g.configured === false
+              ? 'Not set up yet: Setup connects Jira, GitLab, Argo CD, your calendar and Sentry, Grafana or VictoriaLogs; the Inbox reloads by itself when it ends. Your own tasks (+ Task) work already.'
+              : 'Setup adds or changes sources; Doctor tests each one with a real query.'
+          }${g.demo ? ' Demo is on: the cards are SYNTHETIC.' : ' Want to see it first? Show demo fills it with SYNTHETIC cards; Turn off demo (or Setup) clears them.'}`
         : g.inbox.state === 'off'
           ? 'Turned off in settings.'
           : g.inbox.state === 'incompatible'
@@ -117,7 +187,16 @@ export function GuideView({ g, runInTab, insertEnvExample, installSkills, openVi
               : g.inbox.state === 'error'
                 ? `Stopped: ${g.inbox.detail}`
                 : `Not found. Open the Inbox panel and click "Find Dev Inbox", or install it once: ${DEV_INBOX_INSTALL.replace('\n', ' && ')}`,
-      action: inboxOk ? { label: 'Setup wizard', run: () => runInTab(`${g.inboxCommand ?? 'dev-inbox'} wizard`) } : { label: 'Open Inbox panel', run: () => openView('inbox') },
+      action: inboxOk ? { label: 'Setup wizard', run: () => (setup ? setup() : runInTab(`${g.inboxCommand ?? 'dev-inbox'} wizard`)) } : { label: 'Open Inbox panel', run: () => openView('inbox') },
+      action2: inboxOk ? { label: g.demo ? 'Turn off demo' : 'Show demo', run: () => void api.saveSettings({ devInbox: { enabled: true, demo: !g.demo } }) } : undefined,
+    },
+    {
+      id: 'signin',
+      title: 'Company sign-in',
+      state: signIn?.entra.available ? 'ok' : 'info',
+      text: `The panel signs in like a company browser where the company allows it: Microsoft with this Mac's sign-in (Company Portal or Platform SSO), Kerberos for ${signIn?.integratedAuth.length ? signIn.integratedAuth.join(', ') : 'the hosts in your company browser policy (none found)'}, and certificates${signIn?.certRules ? ` (${signIn.certRules} company rules)` : ''}. Microsoft sign-in: ${signIn ? entraLine(signIn) : '…'}. When a sign-in is still refused, the panel says so and opens the page in the browser below. ${g.externalHosts.length ? `Always outside: ${g.externalHosts.join(', ')}.` : ''}`,
+      extra: <BrowserPick value={g.browserApp} onChange={(app) => void api.saveSettings({ browser: { app } as BrowserSettings })} />,
+      action: signIn && !signIn.entra.available && signIn.entra.module === 'ok' ? { label: copied === 'it' ? 'Copied' : 'Copy the request for IT', run: () => copy('it', IT_REQUEST) } : undefined,
     },
     {
       id: 'skills',
@@ -173,9 +252,15 @@ export function GuideView({ g, runInTab, insertEnvExample, installSkills, openVi
           <div className="guide-body">
             <div className="guide-title">{s.title}</div>
             <div className="small">{s.text}</div>
+            {s.extra && <div className="guide-extra">{s.extra}</div>}
             {s.action && (
               <button className="guide-action" onClick={s.action.run}>
                 {s.action.label}
+              </button>
+            )}
+            {s.action2 && (
+              <button className="guide-action" onClick={s.action2.run} data-guide-action2={s.id}>
+                {s.action2.label}
               </button>
             )}
           </div>

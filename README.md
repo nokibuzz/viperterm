@@ -8,6 +8,10 @@ macOS · Apple Silicon and Intel · free and open source (Apache-2.0)</p>
 <p align="center"><img src="docs/screenshot.png" alt="ViperTerm with Claude Code working in a split, an npm run dev tab and the inbox panel"></p>
 <p align="center"><sub>Demo scene: the agent is a scripted stand-in, and the inbox shows Dev Inbox's synthetic data.</sub></p>
 
+<p align="center"><img src="docs/demo.gif" width="860" alt="Animated demo: a gray suggestion from history accepted with the right arrow, gti corrected to git, the inbox panel, a coding agent in a split, and a focus timer"></p>
+<p align="center"><sub>Shell assist (suggestion, typo fix), the inbox, an agent in a split and focus mode. Recorded with
+<code>VIPERTERM_DEMO=gif</code> in a throwaway home folder; the agent is a stand-in script.</sub></p>
+
 ## Why
 
 A normal day in the terminal also means a browser for merge requests, another for Argo CD or Grafana, and
@@ -25,12 +29,15 @@ keeps all of that next to your shell:
 | know what to fix after an agent run | ⌘J jumps to the next tab that needs you. ⌥⌘C copies what the last command printed, to paste into an agent or a ticket. |
 | keep docs and dashboards one key away | The **Links** panel (⇧⌘L): your quick links, plus AI docs and agentic-development learning material that you can hide. |
 | set it up right | The **Guide** panel (⇧⌘G) checks shell integration, agents, Dev Inbox, skills and environment links, with a button for each missing step. |
+| type less and fix typos | **Shell assist**: a gray suggestion from your history as you type (→ accepts), syntax colors, `correct gti to git?`, menu completion, and Up/Down that search for what you typed. |
+| sign in to company tools in the panel | Microsoft Entra through this Mac's SSO plug-in (once IT allows it), Kerberos and certificates from your company's browser policy. |
+| focus for 50 minutes | **◎ Focus** (top right): a timer, focus music, notifications held until the break, and a summary of what came in. |
 | practise for an interview while CI runs | `/quiz java`: 123 interview-style questions across 8 topics. |
 
 It is a normal terminal first. Your shell, your dotfiles, oh-my-zsh, powerlevel10k, zsh-autosuggestions and
 fzf all keep working, because ViperTerm loads your rc files and never edits them.
 
-> **Status: early (v0.5).** macOS only, as one universal app. The app is ad-hoc signed and **not
+> **Status: early (v0.6).** macOS only, as one universal app. The app is ad-hoc signed and **not
 > notarized** (see [First start](#first-start)). Tested on an Intel Mac; not yet run on Apple Silicon
 > hardware. [What is tested](#tests).
 
@@ -160,6 +167,39 @@ The browser panel is a real Chromium view next to your shell. It is sandboxed: i
 **After a sign-in, you land on the page you asked for.** Many sign-in flows end on a dashboard. ViperTerm
 notices this, including SSO on another domain and server redirects, and opens your page once more.
 
+**Company sign-in (SSO) in the panel.** The panel signs in the way a company browser does, through what the
+company itself set up on the Mac:
+
+- **Microsoft Entra ID with this Mac's sign-in.** Many companies allow work apps only from a managed Mac
+  (Conditional Access, "compliant device"). Edge, Safari and Chrome with Microsoft's extension pass that check
+  through the Microsoft Enterprise SSO plug-in (Company Portal or Platform SSO). The panel is Chromium with its
+  own network stack, which the plug-in does not see, so ViperTerm asks the plug-in itself, through Apple's
+  AuthenticationServices API, for the device sign-in headers for `login.microsoftonline.com`: the same request
+  Firefox makes (`get_sso_cookies`). The headers go only to Microsoft's sign-in hosts, and never to a log. The
+  plug-in decides: until IT adds ViperTerm (`io.github.nokibuzz.viperterm`) to its `AppAllowList`, it answers
+  "not allowed", and the Guide offers **Copy the request for IT**. Off with `"browser": { "entraSso": false }`.
+- **Kerberos/NTLM** for the hosts in your company's Chrome or Edge policy (`AuthServerAllowlist`, read from
+  `/Library/Managed Preferences`), plus your own in `browser.integratedAuth`.
+- **Client certificates**: the one the company policy names (`AutoSelectCertificateForUrls`), the only one, or
+  the one you pick (remembered until you quit).
+- **Sign-in apps**: when the page asks for Company Portal (register this Mac), Microsoft Authenticator, Okta
+  Verify or Duo, ViperTerm asks you and opens it. Any other scheme from a web page is ignored.
+
+**Guide → Company sign-in** shows what applies on this Mac. A sign-in stays in the panel: your Chrome and Brave
+cookies are never read or copied, and ViperTerm never pretends to be another browser.
+
+**When the company sign-in still refuses the panel.** The panel says which provider refused and why (for
+example Microsoft Entra `AADSTS53003`, Conditional Access), and offers:
+
+- **Open in Chrome ↗** (or the browser you pick from the ones installed on this Mac): the page you asked for,
+  not the sign-in page;
+- **Always open this host outside**, so the next click skips the panel (also in a team profile:
+  `"browser": { "external": ["gitlab.example.com", "*.sso.example.com"] }`);
+- **Copy details for the service owner**: host, provider, error code, client. No cookies, no tokens. Ask them
+  whether there is an approved way to sign in from an embedded browser.
+
+Your Chrome and Brave cookies stay in their own profiles. Dev Inbox tokens stay in Dev Inbox.
+
 ### Environment links
 
 Many tools have predictable URLs: only the component and the environment change. Describe the pattern once
@@ -183,7 +223,17 @@ in settings (⌘,), under `environments`:
 <p align="center"><img src="docs/environments.png" width="760" alt="The Envs panel with Argo CD, logs and health links for payments-api in dev"></p>
 
 - **Placeholders.** ViperTerm fills in `{env}` and `{component}`. Add your own values with `vars` on an
-  environment or a component. A link with a missing value is skipped.
+  environment or a component. A link with a missing value is not built: the panel names the missing value
+  ("missing {logsService}") instead of opening a page for the wrong component or environment.
+- **VictoriaLogs with a ready query.** A link with `"type": "victorialogs"` opens the VictoriaLogs UI with a
+  LogsQL query for exactly that environment and component, over the last 5 minutes (or `"range": "1h"`).
+  Values are quoted safely inside the query:
+  ```json
+  { "name": "Logs", "type": "victorialogs", "url": "https://logs.example.com/select/vmui/",
+    "query": "{team=\"payments\",service_name=\"{logsService}\",environment=\"{logsEnv}\"}", "range": "5m" }
+  ```
+  with `"vars": { "logsService": "payments-api" }` on the component and `"vars": { "logsEnv": "prod.eu1" }` on
+  the environment.
 - **Which component.** The Envs panel picks it from the tab's repo or folder name.
 - **After a deploy.** When a command from `deployCommands` succeeds, ViperTerm offers the links for the
   environment and component named in it. Both `helm upgrade payments-api -n prod` and
@@ -299,16 +349,16 @@ state.
 
 1. Install the tested Dev Inbox once (Node 22 or newer; no global `npm link` needed):
    ```bash
-   git clone --branch v0.3.0 https://github.com/nokibuzz/dev-inbox.git ~/dev-inbox
+   git clone --branch v0.4.0 https://github.com/nokibuzz/dev-inbox.git ~/dev-inbox
    cd ~/dev-inbox && npm ci && npm run build
    ```
    **Already have `~/dev-inbox`** (main, or an older tag)? Move it to the tested tag; this is also how you
    update to a later tag:
    ```bash
-   cd ~/dev-inbox && git fetch --tags origin && git checkout v0.3.0 && npm ci && npm run build
+   cd ~/dev-inbox && git fetch --tags origin && git checkout v0.4.0 && npm ci && npm run build
    ```
-   The panel offers the same command (**Update to v0.3.0 in a tab**) when it finds an old checkout, and a short
-   note with **Update in a tab** when the Dev Inbox works but is older than v0.3.0. `git pull`
+   The panel offers the same command (**Update to v0.4.0 in a tab**) when it finds an old checkout, and a short
+   note with **Update in a tab** when the Dev Inbox works but is older than v0.4.0. `git pull`
    does not work on a tag checkout. `npm link` is only needed to type `dev-inbox` in a shell yourself.
 2. Open the panel (⌘I). If ViperTerm does not find it, click **Find Dev Inbox** and **Use**. You never edit
    JSON for this. A hand edit of `settings.json` also applies at once.
@@ -327,7 +377,30 @@ ViperTerm checks the Dev Inbox it runs (`dev-inbox version --json`). An older ch
 `events`, `wizard` and `doctor` commands is named as such, with the command to update it. The panel counts
 as connected only after the first valid event of a type it knows (`ready`, `session`, `card.*`, `source`,
 with their required fields), and a source whose queries fail shows a red line in the panel.
-Until real sources are connected, the panel shows Dev Inbox's synthetic data and says **SYNTHETIC DATA**.
+Until Setup ran, the panel says Dev Inbox is not set up and offers **Set up**. **Show demo** (here or in the
+Guide) fills it with Dev Inbox's synthetic data, marked **SYNTHETIC DATA**, with **Turn off demo** on the
+banner. When the wizard writes `~/.dev-inbox/config.json` or `secrets.env`, the panel reloads by itself and the
+demo turns off.
+
+**Your tasks.** **+ Task** adds a task: title, priority P1–P4, severity, due date and time, goal, link and
+description. It shows as a card (overdue or due soon in *Needs you now*) with **✓** done, **✎** edit and **✕**
+delete. Dev Inbox stores it on this Mac (`dev-inbox task`); the form's fields go to it as JSON on stdin, never
+through the shell. Needs Dev Inbox v0.4.0.
+
+**Your calendar.** Setup step 4 takes an Outlook or Google calendar link (ICS): today's meetings show in the
+panel and a meeting starting soon is a notification.
+
+### Focus mode
+
+**◎ Focus** in the top right starts a focus block (25, 50 or 90 minutes, or your own), with:
+
+- **focus music**: a YouTube video or playlist plays in a small hidden player with its own cookies (play/pause,
+  volume; **Player** shows it when YouTube asks for consent or shows an ad). Change the link in the popover;
+- **fewer interruptions**: notifications that can wait (a finished command) are held. A permission prompt, a
+  failed command or a bell still comes. Dev Inbox alerts let only *needs you now* through (`dev-inbox focus`);
+- optionally a closed side panel, and a break after the block;
+- at the end a chime and **While you focused**: held notifications (click one to jump to its tab) and new
+  cards in *Needs you now*.
 
 ### Shell integration
 
@@ -350,6 +423,30 @@ How it loads, without touching your files:
 - **Other shells** (fish, nu) start as login shells, without integration.
 
 To turn it off, set `"shellIntegration": false`.
+
+### Shell assist
+
+On a fresh Mac, zsh has no suggestions, no colors and a plain completion. In ViperTerm's terminals you get,
+without installing anything:
+
+| | zsh | bash |
+|---|---|---|
+| Suggestion from your history as you type (gray); → or End accepts, ⌥→ one word | ✓ ([zsh-autosuggestions](https://github.com/zsh-users/zsh-autosuggestions)) | — |
+| Syntax colors while you type: an unknown command is red | ✓ ([zsh-syntax-highlighting](https://github.com/zsh-users/zsh-syntax-highlighting)) | — |
+| `gti status` → *correct gti to git? [y]es [n]o*; an unknown command names the closest ones | ✓ | folder typos in `cd`; closest commands in bash 4 or newer |
+| Completion menu you move in with the arrows, case-insensitive and partial-word matches | ✓ | case-insensitive, all matches at once, bash-completion if installed |
+| ↑ and ↓ search the history for what you already typed | ✓ | ✓ |
+| fzf (Ctrl+R fuzzy history, Ctrl+T files) and zoxide (`z <folder>`), if installed | ✓ | ✓ |
+
+What you set up yourself wins. A plugin you load (oh-my-zsh's `zsh-autosuggestions`, for example) is not
+loaded twice, and a zstyle or key you bound is not changed. It runs after your `.zshrc`, only in ViperTerm,
+and your files stay as they are. The two plugins ship inside the app, unchanged, with their licenses
+([vendor/shell](vendor/shell)).
+
+**Guide → Shell assist** turns each part on or off (new tabs), and offers `brew install fzf zoxide` when they
+are missing. In settings: `"shellAssist": { "autosuggest": true, "highlight": true, "autocorrect": true,
+"completion": true, "tools": true }`. bash on macOS is 3.2, which cannot run a handler for unknown
+commands; the closest-command hint needs bash 4 or newer.
 
 ### Quiz and fun
 
@@ -381,6 +478,7 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   "backgroundArt": true,
   "shell": "/bin/zsh",
   "shellIntegration": true,
+  "shellAssist": { "autosuggest": true, "highlight": true, "autocorrect": true, "completion": true, "tools": true },
   "links": "browser",
   "browserEnv": true,
   "skillPacks": ["nokibuzz/speedx"],
@@ -390,12 +488,16 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   "notifyAfterSeconds": 15,
   "macOptionIsMeta": false,
   "restoreSession": true,
-  "devInbox": { "enabled": true, "command": "dev-inbox" },
+  "devInbox": { "enabled": true, "command": "dev-inbox", "demo": false },
+  "focus": { "minutes": 50, "breakMinutes": 10, "music": true, "volume": 40, "holdNotifications": true, "hidePanel": false, "devInbox": true },
+  "browser": { "app": "Google Chrome", "external": [], "entraSso": true, "integratedAuth": [] },
   "environments": { "list": [], "components": [], "links": [] }
 }
 ```
 
 `links` sets where ⌘+click opens a link: `browser` (the panel) or `external` (your default browser).
+`browser.app` is where ↗ opens pages (empty: the Mac's default); `browser.external` lists hosts that always open
+there. `focus.musicUrl` (not shown) is the focus music link.
 
 ## Privacy and safety
 
@@ -409,13 +511,17 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
 
 ## Tests
 
-- `npm test`: 63 unit tests. They cover the split layout, escape sequences, history parsing, environment
-  templates, deploy detection, sign-in return, `vt` decoding, tab names, agents, skill packs, the quiz bank,
-  links, team profiles (with Dev Inbox defaults), the Dev Inbox version check and the snake game.
-- `VIPERTERM_SMOKE=<dir>`: a scripted run through the real app, with 63 checks and screenshots. The release
+- `npm test`: 89 unit tests. They cover the split layout, escape sequences, history parsing, environment
+  templates, VictoriaLogs links and missing values, deploy detection, sign-in return, refused company sign-ins,
+  company sign-in (Microsoft hosts, header filter, sign-in apps, managed Chrome/Edge policy, certificate rules),
+  `vt` decoding, tab names, agents, skill packs, the quiz bank, links, team profiles (with Dev Inbox defaults,
+  several Jira and Argo CD, outside hosts), the focus timer, the shell assist install, the Dev Inbox version
+  check and the snake game.
+- `VIPERTERM_SMOKE=<dir>`: a scripted run through the real app, with 76 checks and screenshots. The release
   notes give the result for the packaged app. The checks cover:
   - standard commands: echo, `false` (exit 1), `cd`, `ls | head`, unicode and emoji, 30,000 lines of output,
     `sleep 2`, git;
+  - the shell assist loaded in a real zsh, and a suggestion from history appearing as you type;
   - tab names for a running command, an idle git folder and an agent with its topic;
   - a stand-in agent detected as *working* and stopped with Ctrl+C (exit 130);
   - splits, a bell badge in a background pane, the *needs you* counter and ⌘J;
@@ -429,9 +535,15 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
     in the palette;
   - `vt env`, the deploy offer, and a `vt` sequence without the key being ignored;
   - the agent palette, the Speedx offer, the activity panel and Dev Inbox cards;
+  - a synthetic sign-in page that refuses the panel (`AADSTS53003`): named, and **Open in browser** opens the
+    page asked for; a host set to open outside skips the panel;
+  - the Entra SSO module loading in the app (with no SSO extension on the test Mac);
+  - a focus block started and stopped, with the summary;
+  - a task added through the form's call, shown with Done/Edit/Delete and marked done; demo off showing **Set up**;
   - the four themes, the quiz topics and every fun mode.
-- **Not yet tested:** a real Apple Silicon Mac, a real company SSO, and real Codex or Claude Code
-  notifications.
+- **Not yet tested:** a real Apple Silicon Mac, a real company SSO (the Microsoft SSO plug-in path is built
+  from Firefox's public implementation and never ran against a real Company Portal), real Codex or Claude Code notifications,
+  and focus music from YouTube (the smoke run has no network: consent pages and ads were not tried).
 
 ## Roadmap
 
@@ -439,7 +551,8 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   the bell.
 - Browser tabs in the panel, and a browser view as a split.
 - Smarter environment links: learn components from Argo CD or GitLab, and keep one environment per tab.
-- Suggestions from history and the current folder, next to zsh-autosuggestions.
+- Suggestions that know the current folder and the project (npm scripts, Maven goals), and a bash line editor
+  with suggestions.
 - A settings screen and personal profiles.
 - Signed and notarized builds, auto-update.
 - Confluence cards through Dev Inbox; a Linux build.
@@ -454,6 +567,7 @@ npm run typecheck
 npm run dist       # universal DMG and zip in release/
 VIPERTERM_SMOKE=/tmp/vt npx electron .                    # scripted check of the real app
 VIPERTERM_DEMO=1 VIPERTERM_SMOKE=/tmp/vt npx electron .   # demo scene for screenshots
+VIPERTERM_DEMO=gif VIPERTERM_SMOKE=/tmp/vt npx electron . # frames for docs/demo.gif (see frames in result.json)
 ```
 
 Run the demo with `HOME` set to a throwaway folder that has a plain `.zshrc` and a stand-in `claude`

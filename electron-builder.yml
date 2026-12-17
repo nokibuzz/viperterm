@@ -12,6 +12,7 @@ files:
   - "!node_modules/node-pty/{src,deps,scripts,typings,binding.gyp}/**"
 asarUnpack:
   - node_modules/node-pty/**
+  - dist/native/**
 # node-pty ships prebuilt binaries for both Mac architectures (N-API), so nothing is compiled.
 npmRebuild: false
 # Re-sign ad hoc and check that the app launches (see the script).
@@ -23,7 +24,8 @@ mac:
   identity: "-"
   hardenedRuntime: false
   # node-pty ships one binary per architecture in its own folder; both folders are kept as they are.
-  x64ArchFiles: "Contents/Resources/app.asar.unpacked/node_modules/node-pty/prebuilds/darwin-*/*"
+  # The Entra SSO module is built universal already, so it is the same file in both builds.
+  x64ArchFiles: "Contents/Resources/app.asar.unpacked/{node_modules/node-pty/prebuilds/darwin-*/*,dist/native/*}"
   mergeASARs: true
   # One universal app: native on Apple Silicon and on Intel, no choice to make when downloading.
   target:

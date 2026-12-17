@@ -1,18 +1,21 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { dedupeNewestFirst, parseHistory } from '../shared/osc.js';
 import { AGENT_LAUNCHERS, isSkillPack, skillPackName } from '../shared/tabs.js';
-import type { Bounds, GitInfo, InboxEvent, InboxStatus, PtyCreate, SavedSession, Settings } from '../shared/types.js';
+import { hostMatches } from '../shared/links.js';
+import type { Bounds, GitInfo, InboxEvent, InboxStatus, InstalledBrowser, PtyCreate, SavedSession, Settings, TaskInput, TaskOp } from '../shared/types.js';
 import { SideBrowser } from './browser.js';
+import { FocusPlayer } from './focus.js';
+import { installSignIn } from './signin.js';
 import { loginEnv, userShell } from './env.js';
 import { InboxProcess } from './inbox.js';
 import { buildMenu } from './menu.js';
 import { PtyManager } from './pty.js';
 import { mergeSettings, readSettings, writeSettings } from './settings.js';
-import { installIntegration } from './shell.js';
+import { assistEnv, installIntegration } from './shell.js';
 import { startSmokeServer } from './smoke.js';
 
 app.setName('ViperTerm');
@@ -34,8 +37,10 @@ const shellPath = () => userShell(settings.shell);
 const env = () => loginEnv(shellPath());
 
 // $BROWSER inside ViperTerm opens pages in the browser panel, unless you set your own BROWSER.
-const extraEnv = (): Record<string, string> =>
-  settings.browserEnv && settings.links === 'browser' && !env().BROWSER ? { BROWSER: join(integrationDir(), 'viperterm-open') } : {};
+const extraEnv = (): Record<string, string> => ({
+  ...(settings.browserEnv && settings.links === 'browser' && !env().BROWSER ? { BROWSER: join(integrationDir(), 'viperterm-open') } : {}),
+  ...(settings.shellIntegration && assistEnv(settings.shellAssist) ? { VIPERTERM_ASSIST: assistEnv(settings.shellAssist) } : {}),
+});
 const ptys = new PtyManager({ shell: shellPath, integrationDir: integrationDir(), integration: () => settings.shellIntegration, env, extraEnv, version: app.getVersion() });
 const browsers = new Map<number, SideBrowser>();
 const windows = new Set<BrowserWindow>();
@@ -54,6 +59,7 @@ const inbox = new InboxProcess({
   env,
   command: () => settings.devInbox.command,
   enabled: () => settings.devInbox.enabled && (!SMOKE || !!process.env.VIPERTERM_SMOKE_INBOX),
+  demo: () => !!settings.devInbox.demo,
   onEvent: (e: InboxEvent) => {
     inboxLog.push(e);
     if (inboxLog.length > 2000) inboxLog.splice(0, inboxLog.length - 2000);
@@ -61,6 +67,35 @@ const inbox = new InboxProcess({
   },
   onStatus: (s: InboxStatus) => broadcast('inbox:status', s),
 });
+
+const focusPlayer = new FocusPlayer((s) => broadcast('focus:music', s));
+let signIn: ReturnType<typeof installSignIn> | undefined;
+
+/** Browsers ViperTerm can open a page in (Applications folders only; nothing is launched to check). */
+const KNOWN_BROWSERS = ['Google Chrome', 'Microsoft Edge', 'Brave Browser', 'Arc', 'Firefox', 'Safari', 'Vivaldi', 'Opera', 'Chromium', 'Google Chrome Canary'];
+function installedBrowsers(): InstalledBrowser[] {
+  const dirs = ['/Applications', join(homedir(), 'Applications'), '/System/Applications', '/System/Volumes/Preboot/Cryptexes/App/System/Applications'];
+  return KNOWN_BROWSERS.filter((n) => dirs.some((d) => existsSync(join(d, `${n}.app`)))).map((name) => ({ name }));
+}
+
+/** Hosts that always open outside the panel: your settings, plus the active team profile's. */
+function externalHosts(): string[] {
+  const p = settings.profiles.find((x) => x.id === settings.activeProfile);
+  return [...settings.browser.external, ...(p?.browser?.external ?? [])];
+}
+
+/**
+ * Opens a page outside ViperTerm: in the browser you picked (Chrome, Edge…, where your company sign-in
+ * works), else this Mac's default. `open -a` gets the app name and the URL as separate arguments.
+ */
+function openOutside(url: string): void {
+  if (!/^(https?|mailto):/i.test(url)) return;
+  const appName = settings.browser.app;
+  if (!appName || SMOKE || !/^https?:/i.test(url) || !installedBrowsers().some((b) => b.name === appName)) return void shell.openExternal(url);
+  execFile('open', ['-a', appName, url], (err) => {
+    if (err) void shell.openExternal(url);
+  });
+}
 
 function createWindow(): BrowserWindow {
   const dark = settings.theme !== 'daylight';
@@ -79,7 +114,7 @@ function createWindow(): BrowserWindow {
   windows.add(win);
   if (restoreNext) restoreFor.add(win.webContents.id);
   restoreNext = false;
-  browsers.set(win.webContents.id, new SideBrowser(win));
+  browsers.set(win.webContents.id, new SideBrowser(win, { openOutside, external: (url) => hostMatches(url, externalHosts()) }));
   const wcId = win.webContents.id;
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -138,6 +173,7 @@ function registerIpc(): void {
   handle('settings:save', (_e, patch: Partial<Settings>) => {
     const devInboxBefore = JSON.stringify(settings.devInbox);
     settings = mergeSettings(settings, patch);
+    if (patch.browser) signIn?.refresh();
     ownWrite = Date.now();
     writeSettings(settingsFile(), settings);
     broadcast('settings', settings);
@@ -231,8 +267,40 @@ function registerIpc(): void {
     n.show();
   });
   on('badge', (_e, count: number) => app.dock?.setBadge(count > 0 ? String(count) : ''));
-  on('open-external', (_e, url: string) => {
-    if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url);
+  on('open-external', (_e, url: string) => openOutside(url));
+  handle('browsers:installed', () => installedBrowsers());
+  handle('browser:signin', () => signIn?.status());
+  handle('shell:assist', () => {
+    const path = (env().PATH ?? '').split(':').filter(Boolean);
+    const has = (cmd: string) => path.some((d) => existsSync(join(d, cmd)));
+    return { shell: basename(shellPath()), fzf: has('fzf'), zoxide: has('zoxide') };
+  });
+
+  // Your own tasks: fixed arguments, the form's fields as JSON on stdin (never in the command line).
+  handle('inbox:task', async (_e, op: TaskOp, id?: string, input?: TaskInput) => {
+    if (id !== undefined && !/^[0-9a-f]{3,16}$/i.test(String(id))) return { ok: false, error: 'bad task id' };
+    const args: Record<TaskOp, string[]> = {
+      add: ['task', 'add', '--stdin', '--json'],
+      edit: ['task', 'edit', String(id), '--stdin', '--json'],
+      done: ['task', 'done', String(id), '--json'],
+      undo: ['task', 'done', String(id), '--undo', '--json'],
+      rm: ['task', 'rm', String(id), '--json'],
+      show: ['task', 'show', String(id), '--json'],
+    };
+    if (!args[op] || (op !== 'add' && !id)) return { ok: false, error: 'unknown task action' };
+    return inbox.run(args[op], op === 'add' || op === 'edit' ? input ?? {} : undefined);
+  });
+  on('inbox:focus', (_e, minutes: number | 'off') => {
+    const arg = minutes === 'off' ? 'off' : String(Math.min(240, Math.max(1, Math.round(Number(minutes) || 0))));
+    void inbox.run(['focus', arg]);
+  });
+  on('focus:music', (_e, cmd: string, arg?: { url?: string; volume?: number }) => {
+    if (cmd === 'play' && arg?.url) focusPlayer.play(arg.url, arg.volume ?? settings.focus.volume);
+    else if (cmd === 'pause') focusPlayer.pause();
+    else if (cmd === 'resume') focusPlayer.resume();
+    else if (cmd === 'stop') focusPlayer.stop();
+    else if (cmd === 'show') focusPlayer.show();
+    else if (cmd === 'volume' && typeof arg?.volume === 'number') focusPlayer.setVolume(arg.volume);
   });
 
   handle('inbox:status', () => inbox.status);
@@ -306,6 +374,7 @@ function reloadSettingsFromDisk(): void {
   if (JSON.stringify(next) === JSON.stringify(settings)) return;
   const devInboxBefore = JSON.stringify(settings.devInbox);
   settings = next;
+  signIn?.refresh();
   broadcast('settings', settings);
   if (JSON.stringify(settings.devInbox) !== devInboxBefore) {
     inboxLog.length = 0;
@@ -327,6 +396,36 @@ function watchSettings(): void {
   }
 }
 
+/**
+ * After Setup (the wizard writes ~/.dev-inbox/config.json and secrets.env), the Inbox reloads by itself,
+ * and the demo turns off: real cards replace the synthetic ones.
+ */
+function watchDevInbox(): void {
+  const home = env().DEV_INBOX_HOME || join(homedir(), '.dev-inbox');
+  let timer: NodeJS.Timeout | undefined;
+  const changed = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (settings.devInbox.demo && existsSync(join(home, 'config.json'))) {
+        settings = mergeSettings(settings, { devInbox: { ...settings.devInbox, demo: false } });
+        ownWrite = Date.now();
+        writeSettings(settingsFile(), settings);
+        broadcast('settings', settings);
+      }
+      inboxLog.length = 0;
+      inbox.restart();
+    }, 1500);
+  };
+  try {
+    mkdirSync(home, { recursive: true, mode: 0o700 });
+    watch(home, (_ev, name) => {
+      if (name === 'config.json' || name === 'secrets.env') changed();
+    });
+  } catch {
+    // no watcher: ↻ in the Inbox reloads
+  }
+}
+
 function openSettings(): void {
   if (!existsSync(settingsFile())) writeSettings(settingsFile(), settings);
   void shell.openPath(settingsFile());
@@ -335,10 +434,13 @@ function openSettings(): void {
 app.whenReady().then(async () => {
   if (SMOKE) smokePort = await startSmokeServer();
   settings = readSettings(settingsFile());
-  installIntegration(integrationDir());
+  // Company sign-in for the browser panel's session: Entra device SSO, Kerberos, certificates.
+  signIn = installSignIn(session.fromPartition('persist:viperterm-browser'), { entraEnabled: () => settings.browser.entraSso, integratedAuth: () => settings.browser.integratedAuth });
+  installIntegration(integrationDir(), join(__dirname, '..', 'shell'));
   appHistory = readJson<string[]>(historyFile()) ?? [];
   registerIpc();
   watchSettings();
+  if (!SMOKE) watchDevInbox();
   Menu.setApplicationMenu(buildMenu({ newWindow: () => createWindow(), openSettings }));
   createWindow();
   inbox.start();
@@ -356,6 +458,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  focusPlayer.stop();
   inbox.stop();
   ptys.killAll();
 });

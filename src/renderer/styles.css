@@ -220,3 +220,31 @@ kbd { font: 11px Menlo, monospace; border: 1px solid var(--border); border-radiu
 .browser-error { margin: 6px 8px; }
 .item-row.stale { opacity: 0.6; }
 .term-host.drop-target { outline: 2px dashed var(--accent); outline-offset: -4px; }
+
+/* Focus mode (top right) */
+.focus-wrap { position: relative; }
+.title-actions .focus-btn { font-variant-numeric: tabular-nums; }
+.title-actions .focus-btn.on { color: var(--accent); background: var(--raised); }
+.title-actions .focus-btn.break { color: var(--good, #7fbf7f); background: var(--raised); }
+.title-actions .focus-btn.paused { opacity: 0.7; }
+.focus-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; width: 320px; max-height: 70vh; overflow: auto; background: var(--panel, var(--bg)); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; gap: 6px; }
+.focus-pop h4 { margin: 2px 0 4px; font-size: 12px; }
+.focus-pop .check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); }
+.focus-pop input[type='range'] { flex: 1; }
+.focus-custom { width: 52px; }
+.focus-clock { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; letter-spacing: 1px; }
+.focus-music, .focus-summary { border-top: 1px solid var(--border); padding-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+
+/* Tasks */
+.task-form { display: flex; flex-direction: column; gap: 6px; padding: 8px; margin: 6px 0; border: 1px solid var(--border); border-radius: 6px; background: var(--raised); }
+.task-form h4 { margin: 0; font-size: 12px; }
+.task-form input, .task-form textarea, .task-form select { font: inherit; }
+.task-form textarea { resize: vertical; }
+.prio { font-size: 10px; font-weight: 700; border-radius: 4px; padding: 0 4px; margin-right: 6px; align-self: center; border: 1px solid currentColor; }
+.prio.p1 { color: var(--bad); }
+.prio.p2 { color: var(--accent); }
+.prio.p3, .prio.p4 { color: var(--muted); }
+.guide-extra { margin: 4px 0; }
+
+.assist-pick { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 12px; }
+.assist-pick label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }

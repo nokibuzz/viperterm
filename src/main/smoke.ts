@@ -28,6 +28,10 @@ export function startSmokeServer(): Promise<number> {
         res.writeHead(302, { 'set-cookie': 'vt_session=1; Path=/', location: '/' });
         return res.end();
       }
+      if (url.pathname.startsWith('/adfs/')) {
+        // A company sign-in that refuses embedded browsers (synthetic, like Entra Conditional Access).
+        return html('Sign in', '<h1>Sign in</h1><p>AADSTS53003: Access has been blocked by Conditional Access policies. The access policy does not allow token issuance.</p>');
+      }
       if (url.pathname === '/sso') {
         res.writeHead(302, { location: url.searchParams.get('back') ?? '/' });
         return res.end();

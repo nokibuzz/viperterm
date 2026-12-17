@@ -20,6 +20,8 @@ export interface Settings {
   shell?: string;
   /** Emit prompt and command marks (OSC 133, OSC 7) through a small snippet. Never edits your rc files. */
   shellIntegration: boolean;
+  /** Suggestions, syntax colors, typo fixes and completion in zsh (and what bash can do). Needs shellIntegration. */
+  shellAssist: ShellAssist;
   /** Where Cmd+click on a link opens. Shift+Cmd+click opens the other one. */
   links: LinkTarget;
   /** Programs in ViperTerm that open a web page through $BROWSER (gh, vite, python) open it in the browser panel. */
@@ -48,8 +50,89 @@ export interface Settings {
     enabled: boolean;
     /** How to run Dev Inbox, e.g. "dev-inbox" or "node /path/to/dev-inbox/dist/cli.js". Default: found on PATH. */
     command?: string;
+    /** Show SYNTHETIC demo cards (from the Guide). Off by default; Setup turns it off by itself. */
+    demo?: boolean;
   };
+  /** Focus mode (◎ top right): a timer, focus music, fewer interruptions. */
+  focus: FocusSettings;
+  /** Where links open when a site's sign-in does not work in the browser panel. */
+  browser: BrowserSettings;
 }
+
+export interface FocusSettings {
+  /** Length of a focus block. */
+  minutes: number;
+  /** A break after the block; 0: none. */
+  breakMinutes: number;
+  /** Play music while focusing. */
+  music: boolean;
+  /** A YouTube video or playlist link, or any page that plays audio. */
+  musicUrl: string;
+  /** 0–100. */
+  volume: number;
+  /** Hold notifications that can wait (finished commands, "your turn"). Permission prompts and failures still come. */
+  holdNotifications: boolean;
+  /** Close the side panel while focusing. */
+  hidePanel: boolean;
+  /** Also tell Dev Inbox (dev-inbox focus): its alerts let only "needs you now" through. */
+  devInbox: boolean;
+}
+
+export interface ShellAssist {
+  /** Gray suggestion from your history as you type; → accepts (zsh). */
+  autosuggest: boolean;
+  /** Syntax colors while you type: unknown commands red (zsh). */
+  highlight: boolean;
+  /** "correct gti to git?", and the closest commands for an unknown one. */
+  autocorrect: boolean;
+  /** Menu completion, case-insensitive matches, Up/Down search the history for what you typed. */
+  completion: boolean;
+  /** fzf (Ctrl+R, Ctrl+T) and zoxide (z), when you installed them. */
+  tools: boolean;
+}
+
+/** What the shell assist found on this Mac, for the Guide. */
+export interface ShellAssistInfo {
+  shell: string;
+  fzf: boolean;
+  zoxide: boolean;
+}
+
+export interface BrowserSettings {
+  /** The browser for ↗ and for the hosts below: "" is this Mac's default, or an app name such as "Google Chrome". */
+  app: string;
+  /** Hosts that always open in that browser, e.g. "gitlab.example.com" or "*.example.com" (company SSO that needs it). */
+  external: string[];
+  /** Microsoft sign-in in the panel with this Mac's SSO extension (Company Portal, Platform SSO). Default on. */
+  entraSso: boolean;
+  /** Extra hosts for Kerberos/NTLM sign-in, besides the company's Chrome/Edge policy ("*.corp.example.com"). */
+  integratedAuth: string[];
+}
+
+/** Company sign-in support in the panel, for the Guide and the sign-in message. Never any credential. */
+export interface SignInStatus {
+  entra: {
+    enabled: boolean;
+    /** The native module is in this build. */
+    module: 'ok' | 'missing';
+    detail?: string;
+    /** This Mac has a Microsoft SSO extension that ViperTerm may ask. */
+    available: boolean;
+    /** The last request: header names only. */
+    last?: { at: string; ok: boolean; headers: string[]; error?: string };
+  };
+  /** Hosts that may use Kerberos/NTLM (company policy + yours). */
+  integratedAuth: string[];
+  /** Certificate rules from the company policy. */
+  certRules: number;
+  /** Managed Chrome/Edge policy files that were read. */
+  policySources: string[];
+}
+
+/** Calm, wordless focus music: the default link (change it in Focus → Music). */
+export const DEFAULT_FOCUS_MUSIC = 'https://www.youtube.com/watch?v=Uhmq6gmLpGQ&list=RDz1g_Wu7dOWk';
+
+export const DEFAULT_FOCUS: FocusSettings = { minutes: 50, breakMinutes: 10, music: true, musicUrl: DEFAULT_FOCUS_MUSIC, volume: 40, holdNotifications: true, hidePanel: false, devInbox: true };
 
 export const DEFAULT_SETTINGS: Settings = {
   fontFamily: '"JetBrains Mono", "MesloLGS NF", "SF Mono", Menlo, monospace',
@@ -58,6 +141,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'graphite',
   settingsVersion: 2,
   shellIntegration: true,
+  shellAssist: { autosuggest: true, highlight: true, autocorrect: true, completion: true, tools: true },
   links: 'browser',
   browserEnv: true,
   skillPacks: DEFAULT_SKILL_PACKS,
@@ -71,6 +155,8 @@ export const DEFAULT_SETTINGS: Settings = {
   profiles: [],
   activeProfile: '',
   devInbox: { enabled: true },
+  focus: DEFAULT_FOCUS,
+  browser: { app: '', external: [], entraSso: true, integratedAuth: [] },
 };
 
 export interface GitInfo {
@@ -116,10 +202,20 @@ export interface SavedSession {
 export type InboxEvent =
   | { type: 'session'; id: string; kind: string; tool: string; where: string; state: string; waitingFor?: string; detail?: string; exitCode?: number; at: string }
   | { type: 'session.end'; id: string; at: string }
-  | { type: 'card.added' | 'card.changed'; id: string; bucket: 'now' | 'today' | 'digest'; rule: string; reason: string; title: string; ref?: string; url?: string; at: string; synthetic?: boolean }
+  | { type: 'card.added' | 'card.changed'; id: string; bucket: 'now' | 'today' | 'digest'; rule: string; reason: string; title: string; ref?: string; url?: string; kind?: string; task?: InboxTaskInfo; at: string; synthetic?: boolean }
   | { type: 'card.removed'; id: string; title: string; at: string }
-  | { type: 'ready'; id: string; version: string; protocol: number; synthetic: boolean; at: string }
+  | { type: 'ready'; id: string; version: string; protocol: number; synthetic: boolean; configured?: boolean; at: string }
   | ({ type: 'source' } & InboxSourceHealth);
+
+/** A task's details on its card (Dev Inbox 0.4+). */
+export interface InboxTaskInfo {
+  priority: 'P1' | 'P2' | 'P3' | 'P4';
+  severity?: string;
+  description?: string;
+  goal?: string;
+  due?: string;
+  dueDateOnly?: boolean;
+}
 
 export type InboxStatus =
   | { state: 'off' }
@@ -158,6 +254,43 @@ export interface BrowserState {
   requested?: string;
   /** The page could not load. */
   error?: { url: string; code: number; text: string };
+  /**
+   * The sign-in provider refused this embedded browser (a rule of the company's SSO, e.g. a compliant
+   * device or a supported browser). `requested` is the page to open in a real browser instead.
+   */
+  sso?: { provider: string; code?: string; reason: string; requested: string };
+}
+
+export interface FocusMusicState {
+  on: boolean;
+  playing: boolean;
+  title: string;
+  /** The player window is visible. */
+  shown: boolean;
+  volume: number;
+}
+
+/** A browser installed on this Mac, for "open in". */
+export interface InstalledBrowser {
+  name: string;
+}
+
+export type TaskOp = 'add' | 'edit' | 'done' | 'undo' | 'rm' | 'show';
+export interface TaskInput {
+  title?: string;
+  priority?: 'P1' | 'P2' | 'P3' | 'P4';
+  severity?: 'low' | 'medium' | 'high' | 'critical' | '';
+  description?: string;
+  link?: string;
+  goal?: string;
+  /** ISO time, a date (2026-12-19), or "" to clear. */
+  due?: string;
+}
+export interface TaskRecord extends TaskInput {
+  id: string;
+  dueDateOnly?: boolean;
+  createdAt: string;
+  doneAt?: string;
 }
 
 export interface Bounds {
@@ -244,6 +377,16 @@ export interface ViperApi {
   /** Writes the active profile's Dev Inbox defaults to a file for `dev-inbox wizard --profile`. */
   profileInboxFile(p: { id: string; name: string; inbox: unknown }): Promise<string>;
   onInboxEvent(cb: (e: InboxEvent) => void): () => void;
+  /** Your own tasks through `dev-inbox task … --json`. */
+  inboxTask(op: TaskOp, id?: string, input?: TaskInput): Promise<{ ok: boolean; task?: TaskRecord; error?: string }>;
+  /** `dev-inbox focus <minutes|off>`: Dev Inbox alerts let only "needs you now" through. */
+  inboxFocus(minutes: number | 'off'): void;
+
+  focusMusic(cmd: 'play' | 'pause' | 'resume' | 'stop' | 'show' | 'volume', arg?: { url?: string; volume?: number }): void;
+  onFocusMusic(cb: (s: FocusMusicState) => void): () => void;
+  browsersInstalled(): Promise<InstalledBrowser[]>;
+  browserSignIn(): Promise<SignInStatus>;
+  shellAssistInfo(): Promise<ShellAssistInfo>;
   onInboxStatus(cb: (s: InboxStatus) => void): () => void;
 
   browserShow(bounds: Bounds): void;
@@ -262,6 +405,8 @@ export interface SmokeApi {
   smokeInbox: boolean;
   /** VIPERTERM_DEMO: build a demo scene for screenshots instead of running the checks. */
   smokeDemo: boolean;
+  /** VIPERTERM_DEMO's value: "gif" records the animated demo frames. */
+  smokeDemoKind: string;
   inboxLog(): Promise<InboxEvent[]>;
   smokeResult(r: unknown): void;
   smokeShot(name: string): Promise<void>;

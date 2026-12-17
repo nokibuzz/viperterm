@@ -4,7 +4,7 @@ import { normalizeEnvs } from '../shared/envs.js';
 import { normalizeBookmarks } from '../shared/links.js';
 import { isSkillPack } from '../shared/tabs.js';
 import { parseProfile, type StoredProfile } from '../shared/profiles.js';
-import { DEFAULT_SETTINGS, THEME_NAMES, type Settings } from '../shared/types.js';
+import { DEFAULT_FOCUS, DEFAULT_SETTINGS, THEME_NAMES, type BrowserSettings, type FocusSettings, type Settings, type ShellAssist } from '../shared/types.js';
 
 /** Settings live in one JSON file you can edit by hand. Unknown or broken values fall back to defaults. */
 export function readSettings(file: string): Settings {
@@ -30,6 +30,10 @@ export function mergeSettings(base: Settings, patch: Partial<Settings>): Setting
   if (!Array.isArray(out.skillPacks)) out.skillPacks = base.skillPacks;
   out.skillPacks = out.skillPacks.filter(isSkillPack);
   out.bookmarks = normalizeBookmarks({ ...base.bookmarks, ...(patch.bookmarks ?? {}) });
+  out.focus = normalizeFocus({ ...base.focus, ...(patch.focus ?? {}) });
+  out.shellAssist = normalizeAssist({ ...base.shellAssist, ...(patch.shellAssist ?? {}) });
+  out.browser = normalizeBrowser({ ...base.browser, ...(patch.browser ?? {}) });
+  if (typeof out.devInbox.demo !== 'boolean') delete out.devInbox.demo;
   // A common hand edit: "command" at the top level instead of inside "devInbox".
   const loose = (patch as { command?: unknown }).command;
   if (typeof loose === 'string' && loose.trim() && !out.devInbox.command) out.devInbox = { ...out.devInbox, command: loose.trim() };
@@ -45,7 +49,42 @@ export function mergeSettings(base: Settings, patch: Partial<Settings>): Setting
   return out;
 }
 
+const num = (v: unknown, min: number, max: number, def: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : def);
+
+export function normalizeFocus(f: Partial<FocusSettings>): FocusSettings {
+  const d = DEFAULT_FOCUS;
+  const url = typeof f.musicUrl === 'string' && /^https:\/\/\S+$/i.test(f.musicUrl.trim()) ? f.musicUrl.trim() : d.musicUrl;
+  const bool = (v: unknown, def: boolean) => (typeof v === 'boolean' ? v : def);
+  return {
+    minutes: num(f.minutes, 5, 240, d.minutes),
+    breakMinutes: num(f.breakMinutes, 0, 60, d.breakMinutes),
+    music: bool(f.music, d.music),
+    musicUrl: url,
+    volume: num(f.volume, 0, 100, d.volume),
+    holdNotifications: bool(f.holdNotifications, d.holdNotifications),
+    hidePanel: bool(f.hidePanel, d.hidePanel),
+    devInbox: bool(f.devInbox, d.devInbox),
+  };
+}
+
+/** Host patterns: "gitlab.example.com", "*.example.com" or a pasted URL (its host is kept). */
+export function normalizeBrowser(b: Partial<BrowserSettings>): BrowserSettings {
+  const hosts = (Array.isArray(b.external) ? b.external : [])
+    .filter((h): h is string => typeof h === 'string')
+    .map((h) => h.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/?#].*$/, ''))
+    .filter((h) => /^(\*\.)?[a-z0-9.-]+(:\d+)?$/.test(h));
+  const app = typeof b.app === 'string' && /^[\w .()-]{0,60}$/.test(b.app) ? b.app.trim() : '';
+  const integrated = (Array.isArray(b.integratedAuth) ? b.integratedAuth : []).filter((h): h is string => typeof h === 'string').map((h) => h.trim().toLowerCase()).filter((h) => /^(\*\.)?[a-z0-9.-]+$/.test(h));
+  return { app, external: [...new Set(hosts)], entraSso: typeof b.entraSso === 'boolean' ? b.entraSso : true, integratedAuth: [...new Set(integrated)] };
+}
+
 export function writeSettings(file: string, s: Settings): void {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(s, null, 2)}\n`);
+}
+
+/** Each part of the shell assist is on unless set to false. */
+export function normalizeAssist(a: Partial<ShellAssist> | undefined): ShellAssist {
+  const v = (x: unknown) => x !== false;
+  return { autosuggest: v(a?.autosuggest), highlight: v(a?.highlight), autocorrect: v(a?.autocorrect), completion: v(a?.completion), tools: v(a?.tools) };
 }
