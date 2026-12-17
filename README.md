@@ -394,8 +394,9 @@ panel and a meeting starting soon is a notification.
 
 **◎ Focus** in the top right starts a focus block (25, 50 or 90 minutes, or your own), with:
 
-- **focus music**: a YouTube video or playlist plays in a small hidden player with its own cookies (play/pause,
-  volume; **Player** shows it when YouTube asks for consent or shows an ad). Change the link in the popover;
+- **focus music**: your own audio file (**Choose .mp3…**; .m4a, .wav, .ogg and .flac work too) plays on a loop,
+  with play/pause and volume. ViperTerm keeps a copy in its own folder, so tidying Downloads does not stop it. No
+  web page, so no ads and no network;
 - **fewer interruptions**: notifications that can wait (a finished command) are held. A permission prompt, a
   failed command or a bell still comes. Dev Inbox alerts let only *needs you now* through (`dev-inbox focus`);
 - optionally a closed side panel, and a break after the block;
@@ -497,7 +498,9 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
 
 `links` sets where ⌘+click opens a link: `browser` (the panel) or `external` (your default browser).
 `browser.app` is where ↗ opens pages (empty: the Mac's default); `browser.external` lists hosts that always open
-there. `focus.musicUrl` (not shown) is the focus music link.
+there. Links to hosts of an imported team profile's `browser.external` (e.g. `*.your-company.com`) open there too,
+whichever profile is active: use it for company sign-ins that only work in a real browser. `focus.musicFile` is the
+focus music file (pick it in ◎ Focus).
 
 ## Privacy and safety
 
@@ -543,7 +546,7 @@ there. `focus.musicUrl` (not shown) is the focus music link.
   - the four themes, the quiz topics and every fun mode.
 - **Not yet tested:** a real Apple Silicon Mac, a real company SSO (the Microsoft SSO plug-in path is built
   from Firefox's public implementation and never ran against a real Company Portal), real Codex or Claude Code notifications,
-  and focus music from YouTube (the smoke run has no network: consent pages and ads were not tried).
+  and focus music with a real speaker (the smoke run checks that the file is copied and loaded, not that you hear it).
 
 ## Roadmap
 

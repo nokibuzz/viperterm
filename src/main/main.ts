@@ -1,14 +1,15 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { dedupeNewestFirst, parseHistory } from '../shared/osc.js';
 import { AGENT_LAUNCHERS, isSkillPack, skillPackName } from '../shared/tabs.js';
 import { hostMatches } from '../shared/links.js';
 import type { Bounds, GitInfo, InboxEvent, InboxStatus, InstalledBrowser, PtyCreate, SavedSession, Settings, TaskInput, TaskOp } from '../shared/types.js';
+import { MUSIC_EXTENSIONS } from '../shared/types.js';
 import { SideBrowser } from './browser.js';
-import { FocusPlayer } from './focus.js';
+import { adoptTrack, FocusPlayer, trackTitle } from './focus.js';
 import { installSignIn } from './signin.js';
 import { loginEnv, userShell } from './env.js';
 import { InboxProcess } from './inbox.js';
@@ -78,10 +79,12 @@ function installedBrowsers(): InstalledBrowser[] {
   return KNOWN_BROWSERS.filter((n) => dirs.some((d) => existsSync(join(d, `${n}.app`)))).map((name) => ({ name }));
 }
 
-/** Hosts that always open outside the panel: your settings, plus the active team profile's. */
+/**
+ * Hosts that always open outside the panel: your settings, plus every imported team profile's. A company
+ * host stays a company host whichever profile is active (a folder can pick another profile than yours).
+ */
 function externalHosts(): string[] {
-  const p = settings.profiles.find((x) => x.id === settings.activeProfile);
-  return [...settings.browser.external, ...(p?.browser?.external ?? [])];
+  return [...settings.browser.external, ...settings.profiles.flatMap((p) => p.browser?.external ?? [])];
 }
 
 /**
@@ -95,6 +98,28 @@ function openOutside(url: string): void {
   execFile('open', ['-a', appName, url], (err) => {
     if (err) void shell.openExternal(url);
   });
+}
+
+/** A one-second 440 Hz tone as a WAV file, for the smoke run's focus music. */
+function smokeTone(file: string): string {
+  const rate = 8000;
+  const data = Buffer.alloc(rate * 2);
+  for (let i = 0; i < rate; i++) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 8000), i * 2);
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write('WAVEfmt ', 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(data.length, 40);
+  writeFileSync(file, Buffer.concat([head, data]));
+  return file;
 }
 
 function createWindow(): BrowserWindow {
@@ -294,13 +319,38 @@ function registerIpc(): void {
     const arg = minutes === 'off' ? 'off' : String(Math.min(240, Math.max(1, Math.round(Number(minutes) || 0))));
     void inbox.run(['focus', arg]);
   });
-  on('focus:music', (_e, cmd: string, arg?: { url?: string; volume?: number }) => {
-    if (cmd === 'play' && arg?.url) focusPlayer.play(arg.url, arg.volume ?? settings.focus.volume);
+  on('focus:music', (_e, cmd: string, arg?: { volume?: number }) => {
+    if (cmd === 'play') focusPlayer.play(settings.focus.musicFile, arg?.volume ?? settings.focus.volume);
     else if (cmd === 'pause') focusPlayer.pause();
     else if (cmd === 'resume') focusPlayer.resume();
     else if (cmd === 'stop') focusPlayer.stop();
-    else if (cmd === 'show') focusPlayer.show();
     else if (cmd === 'volume' && typeof arg?.volume === 'number') focusPlayer.setVolume(arg.volume);
+  });
+
+  // Focus music: your own file, copied next to ViperTerm's settings (Downloads can be tidied without losing it).
+  handle('focus:choose-music', async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    // The smoke run cannot click a file dialog: it picks a generated one-second tone (SYNTHETIC).
+    const r = SMOKE ? { canceled: false, filePaths: [smokeTone(join(SMOKE, 'smoke tone.wav'))] } : await dialog.showOpenDialog(win!, { title: 'Focus music: pick an audio file', filters: [{ name: 'Audio', extensions: MUSIC_EXTENSIONS }], properties: ['openFile'] });
+    const file = r.filePaths[0];
+    if (r.canceled || !file) return undefined;
+    try {
+      const kept = adoptTrack(join(dataDir(), 'focus-music'), file);
+      settings = mergeSettings(settings, { focus: { ...settings.focus, musicFile: kept, music: true } });
+      writeSettings(settingsFile(), settings);
+      broadcast('settings', settings);
+      if (focusPlayer.state().on) focusPlayer.play(kept, settings.focus.volume);
+      return { ok: true, name: trackTitle(kept) };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  on('focus:remove-music', () => {
+    focusPlayer.stop();
+    if (settings.focus.musicFile) rmSync(settings.focus.musicFile, { force: true });
+    settings = mergeSettings(settings, { focus: { ...settings.focus, musicFile: '' } });
+    writeSettings(settingsFile(), settings);
+    broadcast('settings', settings);
   });
 
   handle('inbox:status', () => inbox.status);

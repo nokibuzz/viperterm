@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_FOCUS_MUSIC, type FocusMusicState, type FocusSettings } from '../shared/types.js';
+import type { FocusMusicState, FocusSettings } from '../shared/types.js';
 import { api } from './api.js';
 import { chime, clock, focusGate, loadRun, nextPhase, notify, pauseRun, remaining, resumeRun, saveRun, startRun, type FocusRun, type HeldNote } from './focus.js';
 
@@ -12,7 +12,7 @@ interface Summary {
 }
 
 /**
- * Focus mode, top right: a timer (25/50/90 min and a break), focus music from a YouTube link, held
+ * Focus mode, top right: a timer (25/50/90 min and a break), focus music from your own audio file, held
  * notifications (only urgent ones come through), and optionally Dev Inbox focus. At the end: a chime
  * and what arrived meanwhile.
  */
@@ -25,11 +25,10 @@ export function FocusMode(props: { settings: FocusSettings; save: (f: Partial<Fo
   const [held, setHeld] = useState(0);
   const [summary, setSummary] = useState<Summary>();
   const [custom, setCustom] = useState('');
-  const [url, setUrl] = useState(f.musicUrl);
+  const [musicError, setMusicError] = useState('');
   const nowAtStart = useRef<Set<string>>(new Set());
   const box = useRef<HTMLDivElement>(null);
 
-  useEffect(() => setUrl(f.musicUrl), [f.musicUrl]);
   useEffect(() => api.onFocusMusic(setMusic), []);
   useEffect(() => {
     focusGate.changed = () => setHeld(focusGate.held.length);
@@ -101,8 +100,11 @@ export function FocusMode(props: { settings: FocusSettings; save: (f: Partial<Fo
     focusGate.held.length = 0;
     setHeld(0);
     setSummary(undefined);
-    setRun(startRun(minutes, Date.now(), run?.done ?? 0));
-    if (f.music && f.musicUrl) api.focusMusic('play', { url: f.musicUrl, volume: f.volume });
+    // A fresh "now", so the first frame shows 25:00 and not the time left over from the last tick.
+    const at = Date.now();
+    setNow(at);
+    setRun(startRun(minutes, at, run?.done ?? 0));
+    if (f.music && f.musicFile) api.focusMusic('play', { volume: f.volume });
     if (f.devInbox) api.inboxFocus(minutes);
     if (f.hidePanel) props.hidePanel();
     if (minutes !== f.minutes) props.save({ minutes });
@@ -111,11 +113,11 @@ export function FocusMode(props: { settings: FocusSettings; save: (f: Partial<Fo
 
   const left = run ? remaining(run, now) : 0;
   const label = run ? `${run.phase === 'break' ? '☕' : '◎'} ${clock(left)}` : '◎ Focus';
-  const saveUrl = () => {
-    const u = url.trim();
-    if (!/^https:\/\/\S+$/i.test(u)) return setUrl(f.musicUrl);
-    props.save({ musicUrl: u });
-    if (music.on) api.focusMusic('play', { url: u, volume: f.volume });
+  const track = f.musicFile ? (f.musicFile.split('/').pop() ?? '').replace(/\.[^.]+$/, '').replace(/_+/g, ' ') : '';
+  const choose = async () => {
+    setMusicError('');
+    const r = await api.focusChooseMusic();
+    if (r && !r.ok) setMusicError(r.error ?? 'Could not use that file.');
   };
 
   return (
@@ -141,15 +143,19 @@ export function FocusMode(props: { settings: FocusSettings; save: (f: Partial<Fo
                 <input type="checkbox" checked={f.music} onChange={(e) => props.save({ music: e.target.checked })} /> Focus music
               </label>
               {f.music && (
-                <div className="inline-form">
-                  <input value={url} spellCheck={false} onChange={(e) => setUrl(e.target.value)} onBlur={saveUrl} onKeyDown={(e) => e.key === 'Enter' && saveUrl()} title="A YouTube video or playlist link" />
-                  {f.musicUrl !== DEFAULT_FOCUS_MUSIC && (
-                    <button className="icon" title="Back to the default focus music" onClick={() => props.save({ musicUrl: DEFAULT_FOCUS_MUSIC })}>
-                      ↺
+                <div className="inline-form" data-focus-track>
+                  <span className="row-sub" title={f.musicFile || 'No file yet'}>{track ? `♪ ${track}` : 'No music file yet'}</span>
+                  <button onClick={() => void choose()} data-focus-choose title="An .mp3 (or .m4a, .wav…) from your Mac. ViperTerm keeps a copy and plays it on a loop.">
+                    {track ? 'Change…' : 'Choose .mp3…'}
+                  </button>
+                  {track && (
+                    <button className="icon" title="Forget this file" onClick={() => api.focusRemoveMusic()}>
+                      ×
                     </button>
                   )}
                 </div>
               )}
+              {musicError && <p className="small notice bad">{musicError}</p>}
               <label className="check">
                 <input type="checkbox" checked={f.holdNotifications} onChange={(e) => props.save({ holdNotifications: e.target.checked })} /> Hold notifications that can wait
               </label>
@@ -196,10 +202,10 @@ export function FocusMode(props: { settings: FocusSettings; save: (f: Partial<Fo
           )}
           {(run || music.on) && f.music && (
             <div className="focus-music" data-focus-music>
-              <div className="row-sub">{music.on ? (music.title ? `♪ ${music.title}` : '♪ Loading…') : '♪ Music is off'}</div>
+              <div className="row-sub">{music.on ? `♪ ${music.title || track}` : track ? '♪ Music is off' : '♪ No music file: choose one in Focus'}</div>
               <div className="inline-form">
                 {music.on && (music.playing ? <button onClick={() => api.focusMusic('pause')}>⏸</button> : <button onClick={() => api.focusMusic('resume')}>▶</button>)}
-                {!music.on && <button onClick={() => api.focusMusic('play', { url: f.musicUrl, volume: f.volume })}>Play</button>}
+                {!music.on && f.musicFile && <button onClick={() => api.focusMusic('play', { volume: f.volume })}>Play</button>}
                 <input
                   type="range"
                   min={0}
@@ -212,13 +218,8 @@ export function FocusMode(props: { settings: FocusSettings; save: (f: Partial<Fo
                     api.focusMusic('volume', { volume: v });
                   }}
                 />
-                {music.on && (
-                  <button onClick={() => api.focusMusic('show')} title="Show the player: for a consent page or an ad, or to pick another track">
-                    Player
-                  </button>
-                )}
               </div>
-              {music.on && !music.playing && <p className="muted small">Not playing? Click Player: YouTube may ask for consent or show an ad first.</p>}
+              {music.error && <p className="small notice bad">{music.error}</p>}
             </div>
           )}
           {summary && (

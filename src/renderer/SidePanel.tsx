@@ -212,7 +212,7 @@ function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSessi
       )}
       {status.state === 'running' && olderThan(status.version, DEV_INBOX_REF) && (
         <div className="notice" data-inbox-older>
-          Dev Inbox {status.version} works. {DEV_INBOX_REF} adds your own tasks, an Outlook or Google calendar link (ICS), several Jira and Argo CD instances, and VictoriaLogs.{' '}
+          Dev Inbox {status.version} works. {DEV_INBOX_REF} adds a setup menu (change one part at a time), Jira board and dashboard links, a category on every card, and alerts to your private Teams chat.{' '}
           <a onClick={() => runInTab(devInboxUpdate(checkoutDir(cmd)))} title={devInboxUpdate(checkoutDir(cmd))}>Update in a tab</a>
         </div>
       )}
@@ -340,6 +340,11 @@ function Cards({ list, openCard, empty, task }: { list: InboxCard[]; openCard: (
             <span className="row-main">
               <span className="row-title">{c.title}</span>
               <span className="row-sub">
+                {c.category && (
+                  <span className="card-cat" data-card-category>
+                    {c.category}
+                  </span>
+                )}
                 {c.ref ? `${c.ref} · ` : ''}
                 {c.reason}
               </span>
