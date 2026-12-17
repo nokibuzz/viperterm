@@ -8,6 +8,7 @@ import { tabTitle, type TabTitle } from '../shared/tabs.js';
 import { agentOf, commandName, isShell, parseNotify, parseOsc133, parseOsc7, parseViperOsc, VIPER_OSC } from '../shared/osc.js';
 import type { GitInfo, PtyForeground, Settings } from '../shared/types.js';
 import { api } from './api.js';
+import { notify } from './focus.js';
 import { dropText, pathsFromUriList } from '../shared/drop.js';
 import { terminalTheme, THEMES } from './themes.js';
 
@@ -201,7 +202,8 @@ export class TermPane {
     if (this.hooks.isSeen(this.id)) return;
     const first = !this.attention;
     this.attention = body;
-    if (first) api.notify(title || this.agent || this.label(), body === 'Bell' ? 'Needs you' : body, this.id);
+    // A bell or an agent asking for permission: urgent, it comes through focus mode too.
+    if (first) notify(title || this.agent || this.label(), body === 'Bell' ? 'Needs you' : body, this.id, true);
     this.hooks.changed();
   }
 
@@ -240,7 +242,7 @@ export class TermPane {
       this.unseen = failed ? 'failed' : 'done';
       const limit = settingsRef.current?.notifyAfterSeconds ?? 15;
       if (limit > 0 && seconds >= limit) {
-        api.notify(`${failed ? '✗' : '✓'} ${rec.text ?? 'Command'} ${failed ? `failed (exit ${exit})` : 'finished'}`, `${formatDuration(seconds)} · ${this.label()}`, this.id);
+        notify(`${failed ? '✗' : '✓'} ${rec.text ?? 'Command'} ${failed ? `failed (exit ${exit})` : 'finished'}`, `${formatDuration(seconds)} · ${this.label()}`, this.id, failed);
       }
     }
     this.hooks.changed();

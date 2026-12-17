@@ -50,6 +50,17 @@ export interface BookmarkGroup {
   items: Bookmark[];
 }
 
+/** True when the URL's host matches one of the patterns ("gitlab.example.com", "*.example.com"). */
+export function hostMatches(url: string, patterns: string[]): boolean {
+  let host: string;
+  try {
+    host = new URL(url).host.toLowerCase();
+  } catch {
+    return false;
+  }
+  return patterns.some((p) => (p.startsWith('*.') ? host === p.slice(2) || host.endsWith(p.slice(1)) : host === p));
+}
+
 const isWeb = (u: unknown): u is string => typeof u === 'string' && /^https?:\/\/\S+$/i.test(u);
 
 /** Accepts `{ name, url }` objects or plain URL strings; drops anything that is not an http(s) link. */
@@ -76,7 +87,7 @@ export function findBookmark(s: BookmarkSettings, word: string): Bookmark | unde
 }
 
 /** The Dev Inbox release ViperTerm is tested with, and how to install it (no global npm link needed). */
-export const DEV_INBOX_REF = 'v0.3.0';
+export const DEV_INBOX_REF = 'v0.4.0';
 /** Moves an existing Dev Inbox checkout (main, a branch or an older tag) to the tested tag and builds it. */
 export const devInboxUpdate = (dir = '~/dev-inbox') => `cd ${dir} && git fetch --tags origin && git checkout ${DEV_INBOX_REF} && npm ci && npm run build`;
 export const DEV_INBOX_INSTALL = `git clone --branch ${DEV_INBOX_REF} https://github.com/nokibuzz/dev-inbox.git ~/dev-inbox

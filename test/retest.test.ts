@@ -34,7 +34,7 @@ describe('Dev Inbox events: only known types with their fields', () => {
 describe('updating an existing Dev Inbox checkout', () => {
   it('moves main or an older tag to the tested tag, no git pull on a detached tag', () => {
     const cmd = devInboxUpdate('~/dev-inbox');
-    expect(cmd).toBe('cd ~/dev-inbox && git fetch --tags origin && git checkout v0.3.0 && npm ci && npm run build');
+    expect(cmd).toBe('cd ~/dev-inbox && git fetch --tags origin && git checkout v0.4.0 && npm ci && npm run build');
     expect(cmd).not.toContain('git pull');
   });
 });

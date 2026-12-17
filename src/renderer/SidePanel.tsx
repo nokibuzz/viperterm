@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { componentsFor, linksFor, type EnvSettings, type ResolvedLink } from '../shared/envs.js';
-import { applyProfile, diffProfile, exportProfile, parseProfile, revertProfile, slug, type ParsedProfile, type StoredProfile } from '../shared/profiles.js';
+import { componentsFor, linksFor, missingLinks, type EnvSettings, type ResolvedLink } from '../shared/envs.js';
+import { applyProfile, diffProfile, exportProfile, jiraList, parseProfile, revertProfile, slug, type ParsedProfile, type StoredProfile } from '../shared/profiles.js';
 import { checkoutDir, DEV_INBOX_INSTALL, DEV_INBOX_REF, devInboxUpdate, olderThan } from '../shared/links.js';
 import { normalizeUrl } from '../shared/osc.js';
-import type { BrowserState, InboxCandidate, InboxStatus, Settings } from '../shared/types.js';
+import { ssoReport } from '../shared/sso.js';
+import { IT_REQUEST, isEntraHost } from '../shared/signin.js';
+import type { BrowserSettings, BrowserState, InboxCandidate, InboxStatus, Settings, SignInStatus, TaskInput, TaskRecord } from '../shared/types.js';
 import { api } from './api.js';
-import { GuideView, LinksView, type GuideState } from './Guide.js';
-import { failingSources, type InboxCard, type InboxSession, type InboxState } from './inbox.js';
+import { BrowserPick, GuideView, LinksView, type GuideState } from './Guide.js';
+import { failingSources, taskIdOf, type InboxCard, type InboxSession, type InboxState } from './inbox.js';
 import type { BookmarkSettings } from '../shared/links.js';
 
 export type SideView = 'inbox' | 'browser' | 'activity' | 'envs' | 'links' | 'guide';
@@ -90,10 +92,10 @@ export function SidePanel(props: {
         </button>
       </div>
       {props.view === 'inbox' && <InboxView {...props} />}
-      {props.view === 'browser' && <BrowserView state={props.browser} covered={props.browserCovered} width={props.width} />}
+      {props.view === 'browser' && <BrowserView state={props.browser} covered={props.browserCovered} width={props.width} browser={props.settings.browser} />}
       {props.view === 'activity' && <ActivityView list={props.activity} show={props.showCommand} />}
       {props.view === 'links' && <LinksView bookmarks={props.bookmarks} team={props.teamLinks} teamName={props.teamName} open={props.openLink} currentPage={props.browser.url ? { url: props.browser.url, title: props.browser.title } : undefined} />}
-      {props.view === 'guide' && <GuideView g={props.guide} runInTab={props.runInTab} insertEnvExample={props.insertEnvExample} installSkills={props.installSkills} openView={props.setView} />}
+      {props.view === 'guide' && <GuideView g={props.guide} runInTab={props.runInTab} insertEnvExample={props.insertEnvExample} installSkills={props.installSkills} openView={props.setView} setup={() => void wizardCommand(props.inboxCommand ?? 'dev-inbox', props.activeProfile).then(props.runInTab)} />}
       {props.view === 'envs' && <EnvsView envs={props.envs} guess={props.guessComponent} open={props.openEnvLink} insertExample={props.insertEnvExample} settings={props.settings} active={props.activeProfile} />}
     </aside>
   );
@@ -102,9 +104,13 @@ export function SidePanel(props: {
 /** "Jira (2 boards), GitLab (1 group), Teams/Outlook" for the profile preview. */
 export function inboxSummary(i: NonNullable<StoredProfile['inbox']>): string {
   const n = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`;
+  const jiras = jiraList(i);
+  const boards = jiras.reduce((sum, j) => sum + (j.boards?.length ?? 0), 0);
   return [
-    i.jira && `Jira${i.jira.boards?.length ? ` (${n(i.jira.boards.length, 'board')})` : ''}`,
+    jiras.length > 0 && `Jira${jiras.length > 1 ? ` ×${jiras.length}` : ''}${boards ? ` (${n(boards, 'board')})` : ''}`,
     i.gitlab && `GitLab${i.gitlab.groups?.length ? ` (${n(i.gitlab.groups.length, 'group')})` : ''}`,
+    i.argocd?.length && `Argo CD (${n(i.argocd.length, 'instance')})`,
+    i.victorialogs && 'VictoriaLogs',
     i.microsoft && 'Teams/Outlook',
   ]
     .filter(Boolean)
@@ -118,14 +124,31 @@ export async function wizardCommand(cmd: string, profile?: StoredProfile): Promi
   return `${cmd} wizard --profile '${file.replace(/'/g, `'\\''`)}'`;
 }
 
-function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSession, activeProfile }: Parameters<typeof SidePanel>[0]) {
+function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSession, activeProfile, settings }: Parameters<typeof SidePanel>[0]) {
   const [miss, setMiss] = useState<string>();
+  /** The task form: a new task, or the id of the one being edited. */
+  const [form, setForm] = useState<{ id?: string; task?: TaskRecord }>();
+  const demo = !!settings.devInbox.demo;
+  const setDemo = (on: boolean) => void api.saveSettings({ devInbox: { ...settings.devInbox, demo: on } });
+  const taskOp = async (op: 'done' | 'rm', id: string) => {
+    const r = await api.inboxTask(op, id);
+    if (!r.ok) setMiss(`Task: ${r.error ?? 'not saved'}`);
+  };
+  const editTask = async (id: string) => {
+    const r = await api.inboxTask('show', id);
+    if (r.ok && r.task) setForm({ id, task: r.task });
+    else setMiss(`Task: ${r.error ?? 'not found'}`);
+  };
+  const tasksOk = !olderThan(status.state === 'running' ? status.version : undefined, '0.4.0');
   const cards = [...inbox.cards.values()].sort((a, b) => b.at.localeCompare(a.at));
   const sessions = [...inbox.sessions.values()].sort((a, b) => b.at.localeCompare(a.at));
   const group = (bucket: InboxCard['bucket']) => cards.filter((c) => c.bucket === bucket);
   const cmd = inboxCommand ?? 'dev-inbox';
   const actions = (
     <div className="inbox-actions">
+      <button onClick={() => setForm(form ? undefined : {})} disabled={!tasksOk} data-task-new title={tasksOk ? 'Add your own task: priority, severity, due date, goal, link' : 'Tasks need Dev Inbox 0.4 or newer'}>
+        + Task
+      </button>
       <button onClick={() => runInTab(cmd)} title="The full Dev Inbox in a new tab">Full inbox</button>
       <button onClick={() => void wizardCommand(cmd, activeProfile).then(runInTab)} data-inbox-setup title={activeProfile?.inbox ? `Connect Jira, GitLab, Teams and Outlook with the defaults of ${activeProfile.name} (you type only your tokens)` : 'Connect Jira, GitLab, Teams, Outlook and more'}>
         Setup
@@ -160,14 +183,36 @@ function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSessi
           {f.id}: cards are not loading{f.stale ? ' (showing older ones)' : ''}. {f.error} <a onClick={() => runInTab(`${cmd} doctor`)}>Run doctor</a>
         </div>
       ))}
-      {cards.some((c) => c.synthetic) && (
-        <div className="notice synthetic">
-          SYNTHETIC DATA: no real sources are connected yet. <a onClick={() => void wizardCommand(cmd, activeProfile).then(runInTab)}>Connect Jira, GitLab or Teams</a>
+      {form && (
+        <TaskForm
+          initial={form.task}
+          onCancel={() => setForm(undefined)}
+          onSave={async (input) => {
+            const r = await api.inboxTask(form.id ? 'edit' : 'add', form.id, input);
+            if (!r.ok) return r.error ?? 'Not saved';
+            setForm(undefined);
+            setMiss(undefined);
+            return undefined;
+          }}
+        />
+      )}
+      {(cards.some((c) => c.synthetic) || (demo && inbox.synthetic)) && (
+        <div className="notice synthetic" data-inbox-demo>
+          SYNTHETIC DATA: this is the demo, not your work. <a onClick={() => setDemo(false)}>Turn off demo</a> · <a onClick={() => void wizardCommand(cmd, activeProfile).then(runInTab)}>Set up Dev Inbox</a>
+        </div>
+      )}
+      {status.state === 'running' && inbox.configured === false && !inbox.synthetic && (
+        <div className="notice" data-inbox-unconfigured>
+          <b>Dev Inbox is not set up yet.</b> Setup connects Jira, GitLab, Argo CD, your calendar and Sentry, Grafana or VictoriaLogs{activeProfile?.inbox ? ` with the defaults of ${activeProfile.name}` : ''}. The Inbox reloads by itself when it ends. Your own tasks work already.
+          <div className="inline-form">
+            <button onClick={() => void wizardCommand(cmd, activeProfile).then(runInTab)}>Set up</button>
+            <button onClick={() => setDemo(true)} title="SYNTHETIC cards, to see how it works; turn it off any time">Show demo</button>
+          </div>
         </div>
       )}
       {status.state === 'running' && olderThan(status.version, DEV_INBOX_REF) && (
         <div className="notice" data-inbox-older>
-          Dev Inbox {status.version} works. {DEV_INBOX_REF} adds Jira and GitLab without MCP, Teams and Outlook.{' '}
+          Dev Inbox {status.version} works. {DEV_INBOX_REF} adds your own tasks, an Outlook or Google calendar link (ICS), several Jira and Argo CD instances, and VictoriaLogs.{' '}
           <a onClick={() => runInTab(devInboxUpdate(checkoutDir(cmd)))} title={devInboxUpdate(checkoutDir(cmd))}>Update in a tab</a>
         </div>
       )}
@@ -200,13 +245,13 @@ function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSessi
         ))}
       </Section>
       <Section title="Needs you now" count={group('now').length} open accent>
-        <Cards list={group('now')} openCard={openCard} empty="Nothing needs you right now." />
+        <Cards list={group('now')} openCard={openCard} task={{ done: (id) => void taskOp('done', id), edit: (id) => void editTask(id), rm: (id) => void taskOp('rm', id) }} empty="Nothing needs you right now." />
       </Section>
       <Section title="Today" count={group('today').length} open>
-        <Cards list={group('today')} openCard={openCard} empty="Nothing for today." />
+        <Cards list={group('today')} openCard={openCard} task={{ done: (id) => void taskOp('done', id), edit: (id) => void editTask(id), rm: (id) => void taskOp('rm', id) }} empty="Nothing for today." />
       </Section>
       <Section title="Digest" count={group('digest').length}>
-        <Cards list={group('digest')} openCard={openCard} empty="Empty." />
+        <Cards list={group('digest')} openCard={openCard} task={{ done: (id) => void taskOp('done', id), edit: (id) => void editTask(id), rm: (id) => void taskOp('rm', id) }} empty="Empty." />
       </Section>
       <p className="muted small foot-note">Read-only view of Dev Inbox. Cards open in the browser panel; Shift+click opens your default browser.</p>
     </div>
@@ -279,27 +324,118 @@ function Section({ title, count, open, accent, children }: { title: string; coun
   );
 }
 
-function Cards({ list, openCard, empty }: { list: InboxCard[]; openCard: (c: InboxCard) => void; empty: string }) {
+function Cards({ list, openCard, empty, task }: { list: InboxCard[]; openCard: (c: InboxCard) => void; empty: string; task?: { done: (id: string) => void; edit: (id: string) => void; rm: (id: string) => void } }) {
   if (!list.length) return <div className="muted small">{empty}</div>;
+  const stop = (fn: () => void) => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    fn();
+  };
   return (
     <>
-      {list.map((c) => (
-        <div key={c.id} className={`item-row card ${c.url ? 'link' : ''}`} onClick={() => openCard(c)} title={c.url ?? ''}>
-          <span className="row-main">
-            <span className="row-title">{c.title}</span>
-            <span className="row-sub">
-              {c.ref ? `${c.ref} · ` : ''}
-              {c.reason}
+      {list.map((c) => {
+        const tid = taskIdOf(c);
+        return (
+          <div key={c.id} className={`item-row card ${c.url ? 'link' : ''} ${c.kind ? `kind-${c.kind}` : ''}`} onClick={() => (tid && !c.url && task ? task.edit(tid) : openCard(c))} title={c.task?.description ?? c.url ?? ''} data-card-kind={c.kind}>
+            {c.task && <span className={`prio ${c.task.priority.toLowerCase()}`}>{c.task.priority}</span>}
+            <span className="row-main">
+              <span className="row-title">{c.title}</span>
+              <span className="row-sub">
+                {c.ref ? `${c.ref} · ` : ''}
+                {c.reason}
+              </span>
             </span>
-          </span>
-        </div>
-      ))}
+            {tid && task && (
+              <span className="link-actions" data-task-actions>
+                <button className="icon" title="Done" onClick={stop(() => task.done(tid))}>
+                  ✓
+                </button>
+                <button className="icon" title="Edit" onClick={stop(() => task.edit(tid))}>
+                  ✎
+                </button>
+                <button className="icon" title="Delete" onClick={stop(() => window.confirm(`Delete the task "${c.title}"?`) && task.rm(tid))}>
+                  ✕
+                </button>
+              </span>
+            )}
+          </div>
+        );
+      })}
     </>
   );
 }
 
+/** Local date and time inputs from an ISO time. */
+const localParts = (iso?: string, dateOnly?: boolean): { date: string; time: string } => {
+  if (!iso) return { date: '', time: '' };
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time: dateOnly ? '' : `${p(d.getHours())}:${p(d.getMinutes())}` };
+};
+
+/** Your own task: title, priority, severity, due date (and time), goal, link, description. Saved by Dev Inbox. */
+function TaskForm({ initial, onSave, onCancel }: { initial?: TaskRecord; onSave: (t: TaskInput) => Promise<string | undefined>; onCancel: () => void }) {
+  const start = localParts(initial?.due, initial?.dueDateOnly);
+  const [t, setT] = useState<TaskInput>({ title: initial?.title ?? '', priority: initial?.priority ?? 'P3', severity: initial?.severity ?? '', description: initial?.description ?? '', link: initial?.link ?? '', goal: initial?.goal ?? '' });
+  const [date, setDate] = useState(start.date);
+  const [time, setTime] = useState(start.time);
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof TaskInput) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setT({ ...t, [k]: e.target.value });
+  const save = async () => {
+    if (!t.title?.trim()) return setError('A task needs a title.');
+    if (t.link && !/^https?:\/\/\S+$/i.test(t.link.trim())) return setError('The link must start with http:// or https://');
+    setBusy(true);
+    const due = date ? (time ? `${date} ${time}` : date) : '';
+    const err = await onSave({ ...t, title: t.title.trim(), link: t.link?.trim(), due });
+    setBusy(false);
+    setError(err);
+  };
+  return (
+    <form
+      className="task-form"
+      data-task-form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+      onKeyDown={(e) => e.key === 'Escape' && onCancel()}
+    >
+      <h4>{initial ? 'Edit task' : 'New task'}</h4>
+      <input autoFocus value={t.title} placeholder="What needs doing" onChange={set('title')} data-task-title maxLength={200} />
+      <div className="inline-form">
+        <select value={t.priority} onChange={set('priority')} title="Priority: P1 is the most urgent">
+          {['P1', 'P2', 'P3', 'P4'].map((p) => (
+            <option key={p}>{p}</option>
+          ))}
+        </select>
+        <select value={t.severity} onChange={set('severity')} title="Severity: how bad if it slips">
+          <option value="">severity</option>
+          {['low', 'medium', 'high', 'critical'].map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} title="Due date" />
+        <input type="time" value={time} onChange={(e) => setTime(e.target.value)} disabled={!date} title="Due time (optional: without it, the end of the day)" />
+      </div>
+      <input value={t.goal} placeholder="Goal (why it matters, or done when…)" onChange={set('goal')} maxLength={300} />
+      <input value={t.link} placeholder="Link (ticket, MR, doc)" onChange={set('link')} spellCheck={false} />
+      <textarea value={t.description} placeholder="Description" rows={3} onChange={set('description')} maxLength={4000} />
+      {error && <p className="notice bad small">{error}</p>}
+      <div className="inline-form">
+        <button type="submit" disabled={busy} data-task-save>
+          {busy ? 'Saving…' : initial ? 'Save' : 'Add task'}
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+      <p className="muted small">Stored on this Mac by Dev Inbox (dev-inbox task list). Due soon or overdue: it moves to Needs you now.</p>
+    </form>
+  );
+}
+
 /** The browser panel: a URL bar here; the page itself is a native view placed over the area below it. */
-function BrowserView({ state, covered, width }: { state: BrowserState; covered: boolean; width: number }) {
+function BrowserView({ state, covered, width, browser }: { state: BrowserState; covered: boolean; width: number; browser: BrowserSettings }) {
   const area = useRef<HTMLDivElement>(null);
   const [url, setUrl] = useState(state.url);
   useEffect(() => setUrl(state.url), [state.url]);
@@ -350,6 +486,7 @@ function BrowserView({ state, covered, width }: { state: BrowserState; covered: 
           ↗
         </button>
       </div>
+      {state.sso && <SsoNotice sso={state.sso} browser={browser} />}
       {state.error && (
         <div className="notice bad browser-error" data-browser-error>
           Could not open {state.error.url}: {state.error.text}.{' '}
@@ -366,6 +503,77 @@ function BrowserView({ state, covered, width }: { state: BrowserState; covered: 
       </div>
     </div>
   );
+}
+
+/**
+ * The company sign-in refused the panel. That is the provider's rule (a managed device or an approved
+ * browser), so ViperTerm does not get around it: it opens the page you asked for where it works.
+ */
+function SsoNotice({ sso, browser }: { sso: NonNullable<BrowserState['sso']>; browser: BrowserSettings }) {
+  const host = (() => {
+    try {
+      return new URL(sso.requested).host;
+    } catch {
+      return '';
+    }
+  })();
+  const always = !!host && browser.external.includes(host.toLowerCase());
+  const [signIn, setSignIn] = useState<SignInStatus>();
+  const microsoft = isEntraHost(`https://${sso.provider}/`);
+  useEffect(() => void api.browserSignIn().then(setSignIn), [sso]);
+  const entraText = signIn ? entraLine(signIn) : undefined;
+  const copyReport = async () => {
+    const a = await api.about();
+    void navigator.clipboard.writeText(ssoReport(sso, { version: a.version, electron: a.electron }, microsoft ? entraText : undefined));
+    window.dispatchEvent(new CustomEvent('vt-toast', { detail: 'Details copied: no cookies or tokens' }));
+  };
+  const copyIt = () => {
+    void navigator.clipboard.writeText(IT_REQUEST);
+    window.dispatchEvent(new CustomEvent('vt-toast', { detail: 'Request for IT copied' }));
+  };
+  return (
+    <div className="notice bad browser-error" data-browser-sso>
+      <b>The sign-in for {host || 'this page'} does not allow this embedded browser</b>: {sso.reason}
+      {sso.code ? ` (${sso.code})` : ''}. This is a rule of your company's sign-in.
+      {microsoft && signIn && (
+        <p className="small" data-sso-entra>
+          {signIn.entra.available && signIn.entra.last?.ok && signIn.entra.last.headers.length
+            ? 'This Mac’s Microsoft sign-in was used for the panel, and the company still refuses it: ask IT whether the policy can allow ViperTerm, or open the page outside.'
+            : signIn.entra.available
+              ? 'This Mac’s Microsoft sign-in is available, but gave no sign-in for the panel. Reload once; if it stays, open the page outside.'
+              : 'The panel can sign in with this Mac’s Microsoft sign-in (Company Portal or Platform SSO) once IT allows ViperTerm. '}
+          {!signIn.entra.available && <a onClick={copyIt} data-sso-it>Copy the request for IT</a>}
+        </p>
+      )}
+      <div className="inline-form">
+        <button onClick={() => api.browserOpenExternal()} data-sso-open>
+          Open in {browser.app || 'default browser'} ↗
+        </button>
+        <BrowserPick value={browser.app} onChange={(app) => void api.saveSettings({ browser: { ...browser, app } })} />
+      </div>
+      <div className="small">
+        {host && !always && (
+          <>
+            <a onClick={() => void api.saveSettings({ browser: { ...browser, external: [...browser.external, host.toLowerCase()] } })} data-sso-always>
+              Always open {host} outside
+            </a>{' '}
+            ·{' '}
+          </>
+        )}
+        <a onClick={() => copyLink(sso.requested)}>Copy link</a> · <a onClick={() => void copyReport()} title="For the service owner: host, provider, error code. No cookies, no tokens.">Copy details for the service owner</a>
+      </div>
+    </div>
+  );
+}
+
+/** One line on the Mac's Microsoft SSO extension, for the Guide and the report. */
+export function entraLine(s: SignInStatus): string {
+  const e = s.entra;
+  if (!e.enabled) return 'off in settings (browser.entraSso)';
+  if (e.module === 'missing') return `not in this build (${e.detail ?? 'module missing'})`;
+  if (!e.available) return 'not available: no Company Portal or Platform SSO on this Mac, or ViperTerm is not on its allow list';
+  if (!e.last) return 'available; not used yet';
+  return e.last.ok ? `available; last sign-in ${e.last.headers.length ? `added ${e.last.headers.join(', ')}` : 'added nothing'}` : `available; last request failed: ${e.last.error}`;
 }
 
 /** Copies a link and says so briefly. */
@@ -597,6 +805,7 @@ function EnvsView({ envs, guess, open, insertExample, settings, active }: { envs
   const known = envs.components.find((c) => c.name === component);
   const elsewhere = known && !choices.includes(known) ? envs.list.filter((e) => componentsFor(envs, e.name).includes(known)).map((e) => e.name) : [];
   const links = linksFor(envs, env, component || undefined);
+  const missing = component && known ? missingLinks(envs, env, component) : [];
   return (
     <div className="inbox">
       <ProfileBar settings={settings} active={active} />
@@ -626,9 +835,19 @@ function EnvsView({ envs, guess, open, insertExample, settings, active }: { envs
           ))}
         </div>
       )}
-      {links.length === 0 && !elsewhere.length && (
+      {links.length === 0 && !elsewhere.length && !missing.length && (
         <div className="muted small">{component ? 'No link fits. Check the templates: every {placeholder} needs a value.' : 'Pick a component: the links need {component}.'}</div>
       )}
+      {missing.map((m) => (
+        <div key={m.name} className="item-row stale" data-env-missing={m.name} title="The team profile has no value for this pair, so the link is not built (it would show other components or environments).">
+          <span className="row-main">
+            <span className="row-title">{m.name}</span>
+            <span className="row-sub">
+              Cannot open for {component} in {env}: missing {m.missing.map((x) => `{${x}}`).join(', ')}. Add it to the profile ({m.missing.map((x) => `vars.${x}`).join(', ')} on {component} or {env}).
+            </span>
+          </span>
+        </div>
+      ))}
       {links.map((l) => (
         <div key={l.name} className="item-row link" onClick={() => open(l)} title={l.url} data-env-link={l.name}>
           <span className="row-main">

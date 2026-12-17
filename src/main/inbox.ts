@@ -67,7 +67,37 @@ export class InboxProcess {
   status: InboxStatus = { state: 'off' };
   command?: string;
 
-  constructor(private opts: { shell: () => string; env: () => NodeJS.ProcessEnv; command: () => string | undefined; enabled: () => boolean; onEvent: (e: InboxEvent) => void; onStatus: (s: InboxStatus) => void }) {}
+  constructor(private opts: { shell: () => string; env: () => NodeJS.ProcessEnv; command: () => string | undefined; enabled: () => boolean; demo?: () => boolean; onEvent: (e: InboxEvent) => void; onStatus: (s: InboxStatus) => void }) {}
+
+  /**
+   * One Dev Inbox command with fixed arguments (`task add --stdin --json`), its input as JSON on stdin:
+   * values from a form never reach the shell. Answers the last JSON line, or an error.
+   */
+  run(args: string[], input?: unknown, timeoutMs = 15_000): Promise<{ ok: boolean; [k: string]: unknown }> {
+    const command = this.command ?? this.resolve();
+    if (!command) return Promise.resolve({ ok: false, error: 'Dev Inbox is not connected' });
+    if (!args.every((a) => /^[\w.-]+$/.test(a))) return Promise.resolve({ ok: false, error: 'bad argument' });
+    return new Promise((resolve) => {
+      const child = spawn(this.opts.shell(), ['-lc', `exec ${command} ${args.join(' ')}`], { env: this.opts.env(), stdio: ['pipe', 'pipe', 'pipe'] });
+      let out = '';
+      let err = '';
+      child.stdout?.on('data', (c) => (out += c));
+      child.stderr?.on('data', (c) => (err = (err + c).slice(-2000)));
+      const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+      child.on('error', () => resolve({ ok: false, error: 'cannot run Dev Inbox' }));
+      child.on('exit', (code) => {
+        clearTimeout(timer);
+        const line = out.split('\n').reverse().find((l) => l.trim().startsWith('{'));
+        try {
+          if (line) return resolve(JSON.parse(line));
+        } catch {
+          // not JSON: below
+        }
+        resolve({ ok: code === 0, ...(code === 0 ? {} : { error: err.trim().split('\n').pop() || `exited with code ${code}` }) });
+      });
+      child.stdin?.end(input === undefined ? '' : JSON.stringify(input));
+    });
+  }
 
   private set(s: InboxStatus): void {
     this.status = s;
@@ -134,7 +164,8 @@ export class InboxProcess {
 
   private stream(command: string): void {
     // Through the login shell, so a command such as "node ~/x/dev-inbox/dist/cli.js" works as typed.
-    const child = spawn(this.opts.shell(), ['-lc', `exec ${command} events --initial`], { env: this.opts.env(), stdio: ['ignore', 'pipe', 'pipe'] });
+    // --demo only when you asked for it in the Guide; otherwise an unconfigured Dev Inbox stays empty.
+    const child = spawn(this.opts.shell(), ['-lc', `exec ${command} events --initial${this.opts.demo?.() ? ' --demo' : ''}`], { env: this.opts.env(), stdio: ['ignore', 'pipe', 'pipe'] });
     this.child = child;
     let rest = '';
     let errText = '';

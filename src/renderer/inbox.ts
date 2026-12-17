@@ -1,4 +1,4 @@
-import type { InboxEvent, InboxSourceHealth } from '../shared/types.js';
+import type { InboxEvent, InboxSourceHealth, InboxTaskInfo } from '../shared/types.js';
 
 export interface InboxCard {
   id: string;
@@ -8,9 +8,16 @@ export interface InboxCard {
   title: string;
   ref?: string;
   url?: string;
+  /** What the card is about: "task", "meeting", "mr", "deploy"… (Dev Inbox 0.4+). */
+  kind?: string;
+  /** Your own task (card id "task:<id>"). */
+  task?: InboxTaskInfo;
   at: string;
   synthetic?: boolean;
 }
+
+/** The task id of a task card, for Done, Edit and Delete. */
+export const taskIdOf = (c: InboxCard): string | undefined => (c.task || c.kind === 'task' ? /^task:([0-9a-f]{3,16})$/i.exec(c.id)?.[1] : undefined);
 
 export interface InboxSession {
   id: string;
@@ -32,6 +39,8 @@ export interface InboxState {
   /** From the stream's first line. */
   version?: string;
   synthetic?: boolean;
+  /** False when Dev Inbox has no setup yet (0.4+): the panel shows Setup instead of an empty list. */
+  configured?: boolean;
 }
 
 export const emptyInbox = (): InboxState => ({ cards: new Map(), sessions: new Map(), sources: new Map() });
@@ -69,7 +78,7 @@ export function applyEvent(state: InboxState, e: InboxEvent): InboxState {
       return { ...state, sources };
     }
     case 'ready':
-      return { ...state, version: e.version, synthetic: e.synthetic };
+      return { ...state, version: e.version, synthetic: e.synthetic, configured: e.configured };
     default:
       return state;
   }

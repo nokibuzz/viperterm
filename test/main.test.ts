@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseEvent } from '../src/main/inbox.js';
 import { foregroundByTty } from '../src/main/pty.js';
-import { mergeSettings, readSettings, writeSettings } from '../src/main/settings.js';
-import { installIntegration, shellLaunch } from '../src/main/shell.js';
+import { mergeSettings, normalizeAssist, readSettings, writeSettings } from '../src/main/settings.js';
+import { assistEnv, installIntegration, shellLaunch } from '../src/main/shell.js';
 import { applyEvent, emptyInbox, needsYou } from '../src/renderer/inbox.js';
 import { DEFAULT_SETTINGS } from '../src/shared/types.js';
 
@@ -31,6 +31,20 @@ describe('shell integration', () => {
     installIntegration(dir);
     expect(readFileSync(join(dir, 'zsh', '.zshrc'), 'utf8')).toContain('builtin source "$ZDOTDIR/.zshrc"');
     expect(readFileSync(join(dir, 'zsh', 'viperterm.zsh'), 'utf8')).toContain('133;D;%s');
+  });
+  it('installs the shell assist and its plugins, and names the parts that are on', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vt-'));
+    const assets = mkdtempSync(join(tmpdir(), 'vt-assets-'));
+    cpSync('shell', assets, { recursive: true });
+    cpSync('vendor/shell', join(assets, 'plugins'), { recursive: true });
+    installIntegration(dir, assets);
+    expect(readFileSync(join(dir, 'zsh', 'viperterm.zsh'), 'utf8')).toContain('assist.zsh');
+    expect(readFileSync(join(dir, 'viperterm.bash'), 'utf8')).toContain('assist.bash');
+    expect(existsSync(join(dir, 'zsh', 'plugins', 'zsh-autosuggestions', 'zsh-autosuggestions.zsh'))).toBe(true);
+    expect(existsSync(join(dir, 'zsh', 'plugins', 'zsh-syntax-highlighting', 'highlighters', 'main', 'main-highlighter.zsh'))).toBe(true);
+    expect(readFileSync(join(dir, 'zsh', 'assist.zsh'), 'utf8')).toContain('_zsh_autosuggest_start');
+    expect(assistEnv({ autosuggest: true, highlight: false, autocorrect: true, completion: true, tools: false })).toBe('autosuggest,autocorrect,completion');
+    expect(normalizeAssist({ highlight: false, tools: 'x' as never })).toEqual({ autosuggest: true, highlight: false, autocorrect: true, completion: true, tools: true });
   });
 });
 

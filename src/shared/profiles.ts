@@ -28,13 +28,32 @@ export interface TeamProfile {
   folders?: string[];
   /** Dev Inbox setup defaults for the team: hosts, boards, groups. Never tokens. */
   inbox?: InboxDefaults;
+  /** Hosts whose company sign-in works only in a real browser: links to them open there, not in the panel. */
+  browser?: { external?: string[] };
+}
+
+export interface JiraDefaults {
+  /** Your name for this Jira when there are several ("Incident Management"). */
+  label?: string;
+  site?: string;
+  /** Board ids; `name` is what cards show ("Spring board"). */
+  boards?: Array<{ id: number; name?: string }>;
+  approvalStatuses?: string[];
 }
 
 export interface InboxDefaults {
-  jira?: { site?: string; boards?: Array<{ id: number; name?: string }>; approvalStatuses?: string[] };
+  /** One Jira, or several (another site, or boards under another name). */
+  jira?: JiraDefaults | JiraDefaults[];
   gitlab?: { url?: string; groups?: string[]; projects?: string[] };
   microsoft?: { tenant?: string; clientId?: string; teams?: boolean; mail?: boolean; calendar?: boolean };
+  /** Argo CD instances, each with a name shown on cards ("Test cluster", "Prod"). */
+  argocd?: Array<{ label?: string; url: string; search?: string }>;
+  /** VictoriaLogs for Dev Inbox health checks: its URL and the log field that names a service. */
+  victorialogs?: { url?: string; serviceField?: string };
 }
+
+/** The Jira entries of a profile, whether it has one or several. */
+export const jiraList = (i: InboxDefaults | undefined): JiraDefaults[] => (!i?.jira ? [] : Array.isArray(i.jira) ? i.jira : [i.jira]);
 
 export interface StoredProfile extends TeamProfile {
   importedAt: string;
@@ -49,7 +68,7 @@ export interface ParsedProfile {
 }
 
 const SECRET = /token|secret|passw|cookie|session|api[-_]?key|auth|credential|bearer/i;
-const ALLOWED_TOP = new Set(['kind', 'format', 'id', 'name', 'revision', 'description', 'environments', 'links', 'folders', 'inbox', '$schema']);
+const ALLOWED_TOP = new Set(['kind', 'format', 'id', 'name', 'revision', 'description', 'environments', 'links', 'folders', 'inbox', 'browser', '$schema']);
 
 /** Keys that look like credentials, anywhere in a value: a profile must never carry them. */
 function secretPaths(v: unknown, path: string): string[] {
@@ -88,23 +107,45 @@ export function readInbox(raw: unknown, errors: string[], warnings: string[]): I
     }
     return t;
   };
-  for (const k of Object.keys(r)) if (!['jira', 'gitlab', 'microsoft'].includes(k)) warnings.push(`Ignored "inbox.${k}".`);
+  for (const k of Object.keys(r)) if (!['jira', 'gitlab', 'microsoft', 'argocd', 'victorialogs'].includes(k)) warnings.push(`Ignored "inbox.${k}".`);
   const out: InboxDefaults = {};
-  if (r.jira) {
-    const boards = Array.isArray(r.jira.boards)
-      ? r.jira.boards.flatMap((b, i) => {
+  const readJira = (j: Record<string, unknown>, path: string): JiraDefaults => {
+    const boards = Array.isArray(j.boards)
+      ? j.boards.flatMap((b, i) => {
           const o = (typeof b === 'number' ? { id: b } : b) as { id?: unknown; name?: unknown };
           const id = Number(o?.id);
           if (!Number.isInteger(id) || id <= 0) {
-            warnings.push(`"inbox.jira.boards[${i}]" skipped: needs a numeric board id.`);
+            warnings.push(`"${path}.boards[${i}]" skipped: needs a numeric board id.`);
             return [];
           }
           return [{ id, ...(text(o.name) ? { name: text(o.name) } : {}) }];
         })
       : undefined;
-    const site = url('inbox.jira.site', r.jira.site);
-    const approvalStatuses = texts('inbox.jira.approvalStatuses', r.jira.approvalStatuses);
-    out.jira = { ...(site ? { site } : {}), ...(boards?.length ? { boards } : {}), ...(approvalStatuses ? { approvalStatuses } : {}) };
+    const site = url(`${path}.site`, j.site);
+    const approvalStatuses = texts(`${path}.approvalStatuses`, j.approvalStatuses);
+    return { ...(text(j.label) ? { label: text(j.label) } : {}), ...(site ? { site } : {}), ...(boards?.length ? { boards } : {}), ...(approvalStatuses ? { approvalStatuses } : {}) };
+  };
+  if (Array.isArray(r.jira)) {
+    const list = (r.jira as unknown[]).flatMap((j, i) => (j && typeof j === 'object' ? [readJira(j as Record<string, unknown>, `inbox.jira[${i}]`)] : (warnings.push(`"inbox.jira[${i}]" skipped: must be an object.`), [])));
+    if (list.length) out.jira = list.length === 1 ? list[0] : list;
+  } else if (r.jira) out.jira = readJira(r.jira, 'inbox.jira');
+  const argoRaw = (r as Record<string, unknown>).argocd;
+  if (argoRaw !== undefined) {
+    const items = Array.isArray(argoRaw) ? argoRaw : [argoRaw];
+    const list = items.flatMap((a, i) => {
+      const o = (a ?? {}) as Record<string, unknown>;
+      const u = url(`inbox.argocd[${i}].url`, o.url);
+      if (!u) {
+        warnings.push(`"inbox.argocd[${i}]" skipped: needs "url".`);
+        return [];
+      }
+      return [{ url: u, ...(text(o.label) ? { label: text(o.label) } : {}), ...(text(o.search) ? { search: text(o.search) } : {}) }];
+    });
+    if (list.length) out.argocd = list;
+  }
+  if (r.victorialogs) {
+    const v = url('inbox.victorialogs.url', r.victorialogs.url);
+    out.victorialogs = { ...(v ? { url: v } : {}), ...(text(r.victorialogs.serviceField) ? { serviceField: text(r.victorialogs.serviceField) } : {}) };
   }
   if (r.gitlab) {
     const gUrl = url('inbox.gitlab.url', r.gitlab.url);
@@ -254,7 +295,17 @@ function readProfile(text: string): ParsedProfile {
       warnings.push(`Link "${l.name}" skipped: "${l.url}" is not an http(s) address.`);
       continue;
     }
-    links.push({ name: l.name, url: l.url, ...(l.envs?.length ? { envs: l.envs } : {}), ...(l.components?.length ? { components: l.components } : {}), ...(l.open ? { open: l.open } : {}) });
+    if (l.type === 'victorialogs' && !l.query) warnings.push(`Link "${l.name}": a VictoriaLogs link needs "query" (LogsQL); it opens the UI without one.`);
+    links.push({
+      name: l.name,
+      url: l.url,
+      ...(l.envs?.length ? { envs: l.envs } : {}),
+      ...(l.components?.length ? { components: l.components } : {}),
+      ...(l.open ? { open: l.open } : {}),
+      ...(l.type ? { type: l.type } : {}),
+      ...(l.query ? { query: l.query } : {}),
+      ...(l.range ? { range: l.range } : {}),
+    });
   }
   const teamLinks: Bookmark[] = (Array.isArray(raw.links) ? raw.links : [])
     .filter((b): b is Bookmark => !!b && typeof (b as Bookmark).url === 'string')
@@ -266,6 +317,14 @@ function readProfile(text: string): ParsedProfile {
     .map((b) => ({ name: String(b.name || b.url), url: b.url, ...(b.note ? { note: String(b.note) } : {}) }));
   const folders = Array.isArray(raw.folders) ? raw.folders.filter((f): f is string => typeof f === 'string' && f.trim().length > 1) : undefined;
   const inbox = readInbox(raw.inbox, errors, warnings);
+  const browserRaw = raw.browser as { external?: unknown } | undefined;
+  const external = Array.isArray(browserRaw?.external)
+    ? [...new Set(browserRaw.external.filter((h): h is string => typeof h === 'string').map((h) => h.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/?#].*$/, '')))].filter((h) => {
+        const ok = /^(\*\.)?[a-z0-9.-]+(:\d+)?$/.test(h);
+        if (!ok && h) warnings.push(`"browser.external": "${h}" skipped, not a host.`);
+        return ok;
+      })
+    : undefined;
   if (errors.length) return { errors, warnings };
   return {
     errors,
@@ -281,6 +340,7 @@ function readProfile(text: string): ParsedProfile {
       ...(teamLinks.length ? { links: teamLinks } : {}),
       ...(folders?.length ? { folders } : {}),
       ...(inbox ? { inbox } : {}),
+      ...(external?.length ? { browser: { external } } : {}),
     },
   };
 }
@@ -314,6 +374,7 @@ function diffBy<T>(before: T[], after: T[], key: (t: T) => string): ChangeSet {
 }
 
 const linkKey = (l: LinkDef) => [l.name, l.envs?.join(',') ?? '*', l.components?.join(',') ?? '*'].join(' · ');
+// (diffBy compares the whole link, so a changed query or range counts as "changed".)
 
 /** What an import changes, compared with the profile you have (or nothing). */
 export function diffProfile(before: TeamProfile | undefined, after: TeamProfile): ProfileDiff {
@@ -328,9 +389,11 @@ export function diffProfile(before: TeamProfile | undefined, after: TeamProfile)
   const details: string[] = [];
   if (before && before.name !== after.name) details.push(`Name: ${before.name} → ${after.name}`);
   if (before && (before.description ?? '') !== (after.description ?? '')) details.push('Description changed');
+  if (JSON.stringify(before?.browser?.external ?? []) !== JSON.stringify(after.browser?.external ?? [])) details.push(`Open outside the panel: ${(after.browser?.external ?? []).join(', ') || 'none'}`);
   if (JSON.stringify(before?.inbox ?? null) !== JSON.stringify(after.inbox ?? null)) {
-    const parts = (['jira', 'gitlab', 'microsoft'] as const).filter((k) => JSON.stringify(before?.inbox?.[k] ?? null) !== JSON.stringify(after.inbox?.[k] ?? null));
-    details.push(`Dev Inbox defaults ${before?.inbox ? 'changed' : 'added'}: ${parts.map((k) => (k === 'microsoft' ? 'Teams/Outlook' : k === 'jira' ? 'Jira' : 'GitLab')).join(', ')}`);
+    const parts = (['jira', 'gitlab', 'microsoft', 'argocd', 'victorialogs'] as const).filter((k) => JSON.stringify(before?.inbox?.[k] ?? null) !== JSON.stringify(after.inbox?.[k] ?? null));
+    const label = { microsoft: 'Teams/Outlook', jira: 'Jira', gitlab: 'GitLab', argocd: 'Argo CD', victorialogs: 'VictoriaLogs' } as const;
+    details.push(`Dev Inbox defaults ${before?.inbox ? 'changed' : 'added'}: ${parts.map((k) => label[k]).join(', ')}`);
   }
   const same = !details.length && Object.values(d).every((c) => !c.added.length && !c.removed.length && !c.changed.length);
   return { ...d, details, same };

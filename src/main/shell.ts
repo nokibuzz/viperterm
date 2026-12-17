@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 /**
@@ -68,6 +68,8 @@ viperterm snow | matrix | snake | sprint  for fun
   builtin printf '\\e]7701;vt;%s;%s\\a' "$VIPERTERM_NONCE" "$(builtin printf '%s\\n' "$@" | base64 | tr -d '\\n')"
 }
 (( $+functions[vt] || $+aliases[vt] || $+commands[vt] )) || vt() { viperterm "$@"; }
+# Shell assist (suggestions, syntax colors, typo fixes, completion): see assist.zsh.
+[[ -n "$VIPERTERM_ASSIST" && -r "\${\${(%):-%x}:A:h}/assist.zsh" ]] && builtin source "\${\${(%):-%x}:A:h}/assist.zsh"
 `;
 
 export const BASH_RC = `# ViperTerm shell integration (bash). Loads your profile like a login shell; your files are never changed.
@@ -119,6 +121,8 @@ viperterm snow | matrix | snake | sprint  for fun
   printf '\\e]7701;vt;%s;%s\\a' "$VIPERTERM_NONCE" "$(printf '%s\\n' "$@" | base64 | tr -d '\\n')"
 }
 type vt >/dev/null 2>&1 || vt() { viperterm "$@"; }
+# Shell assist (completion, history search, typo fixes): see assist.bash.
+[ -n "$VIPERTERM_ASSIST" ] && [ -r "\${BASH_SOURCE[0]%/*}/assist.bash" ] && . "\${BASH_SOURCE[0]%/*}/assist.bash"
 `;
 
 /**
@@ -146,8 +150,21 @@ export interface ShellLaunch {
   env: Record<string, string>;
 }
 
-/** Write the integration files under `dir` (the app's data folder). Cheap; done on every start. */
-export function installIntegration(dir: string): void {
+/** Copies a folder with readFileSync, which also reads from the app's asar archive. */
+function copyTree(from: string, to: string): void {
+  mkdirSync(to, { recursive: true });
+  for (const name of readdirSync(from)) {
+    const src = join(from, name);
+    if (statSync(src).isDirectory()) copyTree(src, join(to, name));
+    else writeFileSync(join(to, name), readFileSync(src));
+  }
+}
+
+/**
+ * Write the integration files under `dir` (the app's data folder). Cheap; done on every start.
+ * `assets` holds the shell assist scripts and plugins (dist/shell in the app; shell/ and vendor/shell in the repo).
+ */
+export function installIntegration(dir: string, assets?: string): void {
   const zsh = join(dir, 'zsh');
   mkdirSync(zsh, { recursive: true });
   writeFileSync(join(zsh, '.zshenv'), loader('.zshenv'));
@@ -158,6 +175,24 @@ export function installIntegration(dir: string): void {
   writeFileSync(join(dir, 'viperterm.bash'), BASH_RC);
   writeFileSync(join(dir, 'viperterm-open'), BROWSER_SCRIPT);
   chmodSync(join(dir, 'viperterm-open'), 0o755);
+  if (assets && existsSync(join(assets, 'assist.zsh'))) {
+    writeFileSync(join(zsh, 'assist.zsh'), readFileSync(join(assets, 'assist.zsh')));
+    writeFileSync(join(dir, 'assist.bash'), readFileSync(join(assets, 'assist.bash')));
+    if (existsSync(join(assets, 'plugins'))) copyTree(join(assets, 'plugins'), join(zsh, 'plugins'));
+  }
+}
+
+export interface ShellAssistSettings {
+  autosuggest: boolean;
+  highlight: boolean;
+  autocorrect: boolean;
+  completion: boolean;
+  tools: boolean;
+}
+
+/** VIPERTERM_ASSIST for the shell: the parts that are on, e.g. "autosuggest,highlight,completion". */
+export function assistEnv(a: ShellAssistSettings): string {
+  return (['autosuggest', 'highlight', 'autocorrect', 'completion', 'tools'] as const).filter((k) => a[k]).join(',');
 }
 
 /** How to start `shell` as a login shell, with or without the integration. */

@@ -6,4 +6,5 @@ declare global {
     viper: Api;
   }
 }
-export const api: Api = window.viper;
+// Outside Electron (unit tests) there is no bridge; nothing calls it there.
+export const api: Api = typeof window === 'undefined' ? ({} as Api) : window.viper;

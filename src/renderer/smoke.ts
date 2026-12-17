@@ -59,6 +59,78 @@ const screen = (p: TermPane) => {
 };
 
 /**
+ * VIPERTERM_DEMO=gif: frames for the animated README and portfolio demo (gif-00001.png …, with times in
+ * frames.json). Same throwaway HOME as the screenshot demo, with a few history lines for the suggestions.
+ */
+async function runGifDemo(ctx: () => SmokeCtx): Promise<void> {
+  const t0 = Date.now();
+  const first = await until(() => ctx().terminals.all()[0], 10000);
+  if (!first || !(await until(() => first.prompts.length > 0, 20000))) return api.smokeResult({ ok: false, demo: true });
+  clickButton('Not now');
+  const write = (p: TermPane, s: string) => api.ptyWrite(p.id, s);
+  write(first, 'mkdir -p ~/src && cd ~/src && rm -rf payments-api && git init -q -b main payments-api && cd payments-api && touch README.md && git add . && git -c user.name=Demo -c user.email=demo@example.com commit -qm "Add refund endpoint" && git switch -qc feat/refund-idempotency && touch RefundService.java && clear\r');
+  await until(() => first.git.branch === 'feat/refund-idempotency', 8000);
+  await sleep(1200);
+
+  const frames: { file: string; t: number }[] = [];
+  let recording = true;
+  const recorder = (async () => {
+    while (recording) {
+      const file = `gif-${String(frames.length + 1).padStart(5, '0')}`;
+      const t = Date.now();
+      await api.smokeShot(file);
+      frames.push({ file: `${file}.png`, t });
+      await sleep(40);
+    }
+  })();
+  const typeSlow = async (p: TermPane, text: string, ms = 110) => {
+    for (const ch of text) {
+      write(p, ch);
+      await sleep(ms);
+    }
+  };
+  await sleep(700);
+  // 1. A suggestion from history: type "git sta", → accepts "git status -sb".
+  await typeSlow(first, 'git sta');
+  await sleep(1300);
+  write(first, '\x1b[C');
+  await sleep(700);
+  write(first, '\r');
+  await sleep(1500);
+  // 2. A typo: "gti log" asks to correct it to git.
+  await typeSlow(first, 'gti log --oneline');
+  await sleep(500);
+  write(first, '\r');
+  await sleep(1500);
+  write(first, 'y');
+  await sleep(1800);
+  // 3. The inbox panel with Dev Inbox's synthetic cards.
+  ctx().setSide('inbox');
+  await until(() => ctx().inboxRef.current.cards.size > 0, 15000);
+  await sleep(2600);
+  // 4. An agent in a split: the tab says what it works on.
+  ctx().setSide(undefined);
+  ctx().actions.current('split-right');
+  const second = await until(() => ctx().terminals.all()[1]?.prompts.length && ctx().terminals.all()[1], 15000);
+  if (second) {
+    await sleep(500);
+    await typeSlow(second, 'claude', 90);
+    write(second, '\r');
+    await until(() => second.agent === 'Claude Code', 8000);
+  }
+  await sleep(2600);
+  // 5. Focus mode: a 25-minute block with music and notifications held.
+  (document.querySelector('[data-focus-button]') as HTMLElement | null)?.click();
+  await sleep(1300);
+  (document.querySelector('[data-focus-start="25"]') as HTMLElement | null)?.click();
+  await sleep(2600);
+  recording = false;
+  await recorder;
+  (document.querySelector('[data-focus-stop]') as HTMLElement | null)?.click();
+  api.smokeResult({ ok: true, demo: true, gif: frames, passed: 0, total: 0, seconds: Math.round((Date.now() - t0) / 1000), checks: [] });
+}
+
+/**
  * VIPERTERM_DEMO: a demo scene for README and portfolio screenshots. Run it with a throwaway HOME that has a
  * plain prompt and a stand-in `claude` script (see README → Development), so no real name or host shows.
  */
@@ -113,7 +185,7 @@ async function runDemo(ctx: () => SmokeCtx): Promise<void> {
 }
 
 export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
-  if (api.smokeDemo) return runDemo(ctx);
+  if (api.smokeDemo) return api.smokeDemoKind === 'gif' ? runGifDemo(ctx) : runDemo(ctx);
   const checks: { name: string; ok: boolean; detail?: unknown }[] = [];
   const check = (name: string, ok: unknown, detail?: unknown) => checks.push({ name, ok: !!ok, detail });
   const t0 = Date.now();
@@ -141,6 +213,19 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('command line captured (OSC 7701)', r?.text === 'echo vt-smoke-$((40+2))', r?.text);
     r = await run('false');
     check('false: exit code 1 recorded', r?.exit === 1, r?.exit);
+    // Shell assist: loaded in the shell, and a gray suggestion from history appears as you type (zsh).
+    r = await run('echo "assist=[$VIPERTERM_ASSIST_LOADED]"');
+    const loaded = [...screen(p).matchAll(/assist=\[([^\]$]*)\]/g)].pop()?.[1] ?? '';
+    const bash = /bash$/.test((await api.settings()).shell ?? '');
+    if (bash) {
+      check('shell assist loads in bash (completion, typo fixes)', loaded === 'completion,autocorrect' || loaded.startsWith('completion,') && /autocorrect/.test(loaded), loaded);
+    } else {
+      check('shell assist loads (completion, suggestions, typo fixes, colors)', /completion/.test(loaded) && /autosuggest/.test(loaded) && /autocorrect/.test(loaded) && /highlight/.test(loaded), loaded);
+      api.ptyWrite(p.id, 'echo vt-smo');
+      check('suggestion from history as you type', await until(() => screen(p).trimEnd().endsWith('echo vt-smoke-$((40+2))'), 4000), screen(p).trimEnd().split('\n').slice(-1));
+      api.ptyWrite(p.id, '\x15');
+      await sleep(300);
+    }
     r = await run('cd /tmp && pwd');
     check('cd updates the folder (OSC 7)', /tmp$/.test(p.cwd ?? ''), p.cwd);
     r = await run('ls -la / | head -3');
@@ -247,6 +332,33 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await run(`"$BROWSER" http://127.0.0.1:${port}/app/fromtool`);
     b = await settle(`http://127.0.0.1:${port}/app/fromtool`, 'ok fromtool');
     check('$BROWSER opens a page in the browser panel', b, b ?? (await api.smokeBrowser()));
+    // Company sign-in that refuses the embedded browser: named, with the page you asked for one click away.
+    await run(`vt open http://127.0.0.1:${port}/adfs/ls/?wa=wsignin1.0`);
+    const sso = await until(() => document.querySelector('[data-browser-sso]'), 6000);
+    check('a refused company sign-in is named, with Open in browser', sso?.textContent?.includes('AADSTS53003'), sso?.textContent ?? (await api.smokeBrowser()));
+    (document.querySelector('[data-sso-open]') as HTMLButtonElement | null)?.click();
+    check('Open in browser opens the page you asked for', await until(async () => (await api.smokeOpened()).some((u) => u.includes('/adfs/ls/')), 3000), await api.smokeOpened());
+    // Company sign-in support is installed: the native Entra SSO module loads (this Mac may have no SSO extension).
+    const signIn = await api.browserSignIn();
+    check('company sign-in: Entra SSO module loads, status has no credentials', signIn.entra.module === 'ok' && typeof signIn.entra.available === 'boolean' && !JSON.stringify(signIn).includes('RefreshTokenCredential":'), signIn);
+    // A host set to "always open outside" skips the panel.
+    ctx().saveSettings({ browser: { ...(await api.settings()).browser, external: [`localhost:${port}`] } });
+    await sleep(300);
+    await run(`vt open http://localhost:${port}/app/outside`);
+    check('a host set to open outside goes to the browser, not the panel', await until(async () => (await api.smokeOpened()).includes(`http://localhost:${port}/app/outside`), 3000), await api.smokeOpened());
+    ctx().saveSettings({ browser: { ...(await api.settings()).browser, external: [] } });
+
+    // Focus mode, top right (music off here: no network in a smoke run).
+    ctx().saveSettings({ focus: { ...(await api.settings()).focus, music: false, breakMinutes: 0 } });
+    (document.querySelector('[data-focus-button]') as HTMLButtonElement | null)?.click();
+    (await until(() => document.querySelector('[data-focus-start="25"]'), 2000) as HTMLButtonElement | null)?.click();
+    check('focus starts a 25 min block', await until(() => /^◎ 2[45]:\d\d$/.test(document.querySelector('[data-focus-button]')?.textContent ?? ''), 3000), document.querySelector('[data-focus-button]')?.textContent);
+    await api.smokeShot('focus');
+    (document.querySelector('[data-focus-button]') as HTMLButtonElement | null)?.click();
+    (await until(() => document.querySelector('[data-focus-stop]'), 2000) as HTMLButtonElement | null)?.click();
+    check('stopping focus shows what arrived meanwhile', await until(() => document.querySelector('[data-focus-summary]') && document.querySelector('[data-focus-button]')?.textContent === '◎ Focus', 3000), document.querySelector('[data-focus-button]')?.textContent);
+    (document.querySelector('[data-focus-button]') as HTMLButtonElement | null)?.click();
+
     await run('vt agent nosuchagent');
     check('vt agent with an unknown name explains', await until(() => screen(p).includes('unknown agent "nosuchagent"'), 2000));
     ctx().setPalette('agents');
@@ -273,7 +385,8 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     // Guide: what ViperTerm needs, checked live.
     ctx().setSide('guide');
     const step = (id: string) => document.querySelector(`[data-guide-step=${id}]`)?.getAttribute('data-state');
-    check('guide checks shell integration live', await until(() => step('shell') === 'ok' && document.querySelectorAll('[data-guide-step]').length === 9, 3000), step('shell'));
+    check('guide checks shell integration live', await until(() => step('shell') === 'ok' && document.querySelectorAll('[data-guide-step]').length === 11 && !!document.querySelector('[data-assist=autosuggest]'), 3000), step('shell'));
+    check('guide offers Show demo for Dev Inbox', !api.smokeInbox || document.querySelector('[data-guide-action2=inbox]'), document.querySelector('[data-guide-action2=inbox]')?.textContent);
     await api.smokeShot('guide');
     ctx().setSide(undefined);
 
@@ -316,6 +429,20 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     if (api.smokeInbox) {
       check('dev inbox panel has cards', await until(() => ctx().inboxRef.current.cards.size > 0, 20000), ctx().inboxRef.current.cards.size);
       check('dev inbox reports its version (ready event)', ctx().inboxRef.current.version, ctx().inboxRef.current.version);
+      // Your own task: added through the form's IPC (JSON on stdin), shown as a card, marked done.
+      ctx().setSide('inbox');
+      const added = await api.inboxTask('add', undefined, { title: 'Smoke task: write the runbook', priority: 'P1', severity: 'high', goal: 'on-call can follow it', due: new Date(Date.now() + 30 * 60_000).toISOString() });
+      check('a task is saved by Dev Inbox', added.ok && added.task?.id, added);
+      const taskCard = await until(() => document.querySelector('[data-card-kind=task] [data-task-actions]'), 12000);
+      check('the task shows as a card with Done, Edit, Delete', taskCard, [...ctx().inboxRef.current.cards.keys()]);
+      await api.smokeShot('inbox-task');
+      (document.querySelector('[data-card-kind=task] [data-task-actions] button[title=Done]') as HTMLButtonElement | null)?.click();
+      check('Done removes the task card', await until(() => !document.querySelector('[data-card-kind=task]'), 12000));
+      // Demo off: an unconfigured Dev Inbox says so and offers Setup instead of synthetic cards.
+      ctx().saveSettings({ devInbox: { ...(await api.settings()).devInbox, demo: false } });
+      check('demo off: Setup instead of synthetic cards', await until(() => document.querySelector('[data-inbox-unconfigured]') && !document.querySelector('[data-inbox-demo]'), 20000), ctx().inboxRef.current.configured);
+      ctx().saveSettings({ devInbox: { ...(await api.settings()).devInbox, demo: true } });
+      await until(() => ctx().inboxRef.current.cards.size > 0, 20000);
       // An old Dev Inbox (no version, events, wizard or doctor) is named as such, with how to fix it.
       const good = (await api.settings()).devInbox.command;
       await run(`printf '%s\\n' '#!/bin/sh' 'echo "TypeError [ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL]: Unexpected argument" >&2' 'exit 1' > /tmp/vtsmoke-bin/old-dev-inbox && chmod +x /tmp/vtsmoke-bin/old-dev-inbox`);

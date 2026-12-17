@@ -1,5 +1,7 @@
 import { BrowserWindow, shell, WebContentsView } from 'electron';
 import { externalTarget, onRedirect, onSettled, startAuthReturn, type AuthReturnState } from '../shared/authReturn.js';
+import { ssoBlock } from '../shared/sso.js';
+import { openSignInApp } from './signin.js';
 import type { Bounds, BrowserState } from '../shared/types.js';
 
 const PARTITION = 'persist:viperterm-browser';
@@ -16,8 +18,27 @@ export class SideBrowser {
   private settleTimer?: NodeJS.Timeout;
   /** The last main-frame load that failed, shown with "open elsewhere" actions. */
   private error?: { url: string; code: number; text: string };
+  /** The sign-in provider refused this embedded browser. */
+  private sso?: BrowserState['sso'];
 
-  constructor(private win: BrowserWindow) {}
+  constructor(
+    private win: BrowserWindow,
+    private rules: { openOutside: (url: string) => void; external: (url: string) => boolean } = { openOutside: (u) => void shell.openExternal(u), external: () => false },
+  ) {}
+
+  /** Reads the visible text of a loaded page and names a refused sign-in. Text stays in this process. */
+  private async checkSignIn(wc: Electron.WebContents, send: () => void): Promise<void> {
+    const url = wc.getURL();
+    if (!isWeb(url)) return;
+    const text = (await wc.executeJavaScript(`(document.title + "\\n" + (document.body ? document.body.innerText : "")).slice(0, 20000)`, false).catch(() => '')) as string;
+    if (wc.getURL() !== url) return;
+    const b = ssoBlock(url, typeof text === 'string' ? text : '');
+    const next = b ? { ...b, requested: externalTarget(this.auth, url, Date.now()) } : undefined;
+    if (JSON.stringify(next) !== JSON.stringify(this.sso)) {
+      this.sso = next;
+      send();
+    }
+  }
 
   private ensure(): WebContentsView {
     if (this.view) return this.view;
@@ -28,8 +49,12 @@ export class SideBrowser {
       this.win.webContents.send('browser:state', this.state());
     };
     wc.on('did-start-navigation', (_e, _url, _inPage, isMain) => {
-      if (isMain) this.error = undefined;
+      if (isMain) {
+        this.error = undefined;
+        this.sso = undefined;
+      }
     });
+    wc.on('did-stop-loading', () => void this.checkSignIn(wc, send));
     wc.on('did-fail-load', (_e, code, text, url, isMain) => {
       // -3 is an aborted load (a redirect or a new navigation), not a failure.
       if (!isMain || code === -3) return;
@@ -51,13 +76,16 @@ export class SideBrowser {
     });
     wc.on('did-navigate', settle);
     wc.on('did-stop-loading', settle);
+    // Other schemes: only sign-in apps (Company Portal, Authenticator, Okta Verify…), after you say yes.
     wc.on('will-navigate', (e, url) => {
-      if (!isWeb(url)) e.preventDefault();
+      if (isWeb(url)) return;
+      e.preventDefault();
+      void openSignInApp(this.win, url);
     });
-    // Pop-ups (sign-in windows) open as small windows with the same cookie store; other schemes go to the OS.
+    // Pop-ups (sign-in windows) open as small windows with the same cookie store.
     wc.setWindowOpenHandler(({ url }) => {
       if (!isWeb(url)) {
-        void shell.openExternal(url);
+        void openSignInApp(this.win, url);
         return { action: 'deny' };
       }
       return { action: 'allow', overrideBrowserWindowOptions: { width: 900, height: 700, webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false } } };
@@ -82,6 +110,8 @@ export class SideBrowser {
 
   navigate(url: string): void {
     if (!isWeb(url)) return;
+    // A host set to "always open outside" (company sign-in that works only in Chrome or Edge).
+    if (this.rules.external(url)) return this.rules.openOutside(url);
     this.auth = startAuthReturn(url, Date.now());
     void this.ensure().webContents.loadURL(url).catch(() => {});
   }
@@ -99,6 +129,7 @@ export class SideBrowser {
       canGoForward: wc.navigationHistory.canGoForward(),
       ...(target !== url ? { requested: target } : {}),
       ...(this.error ? { error: this.error } : {}),
+      ...(this.sso ? { sso: this.sso } : {}),
     };
   }
 
@@ -117,8 +148,8 @@ export class SideBrowser {
   /** Opens the page in the default browser; on a sign-in page, the page you asked for. */
   openExternal(): void {
     const s = this.state();
-    const url = s.error?.url ?? s.requested ?? s.url;
-    if (url && isWeb(url)) void shell.openExternal(url);
+    const url = s.sso?.requested ?? s.error?.url ?? s.requested ?? s.url;
+    if (url && isWeb(url)) this.rules.openOutside(url);
   }
 
   destroy(): void {

@@ -24,6 +24,14 @@ export interface LinkDef {
   components?: string[];
   /** Where the link opens: the browser panel or your default browser. Default: the "links" setting. */
   open?: 'panel' | 'external';
+  /**
+   * "victorialogs": `url` is the VictoriaLogs UI (…/select/vmui/) and `query` a LogsQL template, e.g.
+   * team:="pse" service_name:="{logsService}" environment:="{logsEnv}". Values are quoted safely and the
+   * time range ("5m", "1h") is set in the UI. Missing values are named, never left empty.
+   */
+  type?: 'victorialogs';
+  query?: string;
+  range?: string;
 }
 export interface EnvSettings {
   list: EnvDef[];
@@ -56,7 +64,15 @@ export function normalizeEnvs(raw: Partial<Record<keyof EnvSettings, unknown>> |
     links: Array.isArray(r.links)
       ? (r.links as LinkDef[])
           .filter((l) => l && typeof l.name === 'string' && typeof l.url === 'string')
-          .map((l) => ({ ...l, envs: strings(l.envs), components: strings(l.components), open: l.open === 'external' || l.open === 'panel' ? l.open : undefined }))
+          .map((l) => ({
+            ...l,
+            envs: strings(l.envs),
+            components: strings(l.components),
+            open: l.open === 'external' || l.open === 'panel' ? l.open : undefined,
+            type: l.type === 'victorialogs' ? l.type : undefined,
+            query: typeof l.query === 'string' && l.query.trim() ? l.query.trim() : undefined,
+            range: typeof l.range === 'string' && /^\d+[mhd]$/.test(l.range.trim()) ? l.range.trim() : undefined,
+          }))
       : [],
     deployCommands: Array.isArray(r.deployCommands) ? (r.deployCommands as string[]).filter((c) => typeof c === 'string' && c.trim()) : DEFAULT_ENVS.deployCommands,
     afterDeploy: r.afterDeploy === 'open' || r.afterDeploy === 'off' ? r.afterDeploy : 'ask',
@@ -68,21 +84,53 @@ export function normalizeEnvs(raw: Partial<Record<keyof EnvSettings, unknown>> |
  * component's vars as written. Undefined when a placeholder has no value, or the result is not http(s).
  */
 export function expandLink(link: LinkDef, env: EnvDef, component: ComponentDef | undefined): string | undefined {
+  return linkResult(link, env, component)?.url;
+}
+
+/** VictoriaLogs UI ranges that have a named "last …" choice. */
+const VMUI_RELATIVE: Record<string, string> = { '5m': 'last_5_minutes', '15m': 'last_15_minutes', '30m': 'last_30_minutes', '1h': 'last_1_hour', '3h': 'last_3_hours', '6h': 'last_6_hours', '12h': 'last_12_hours', '24h': 'last_24_hours', '1d': 'last_24_hours', '2d': 'last_2_days', '7d': 'last_7_days' };
+
+/** A value inside a LogsQL "…" string: backslash and quote escaped, line breaks dropped. */
+export const logsqlValue = (v: string) => v.replace(/[\r\n]+/g, ' ').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+
+/** The VictoriaLogs UI (vmui) address for one LogsQL query over the last `range`. */
+export function vmuiUrl(base: string, query: string, range = '5m'): string {
+  const root = base.replace(/[?#].*$/, '').replace(/\/+$/, '');
+  const ui = /\/select\/vmui$/.test(root) ? root : `${root.replace(/\/select(\/.*)?$/, '')}/select/vmui`;
+  const rel = VMUI_RELATIVE[range];
+  return `${ui}/?#/?query=${encodeURIComponent(query)}&g0.range_input=${encodeURIComponent(range)}${rel ? `&g0.relative_time=${rel}` : ''}`;
+}
+
+/**
+ * A template for one environment and component: its URL, or the values it is missing (so the panel can
+ * say "missing logsService for batch-job"). Undefined when the link does not apply to this pair at all.
+ */
+export function linkResult(link: LinkDef, env: EnvDef, component: ComponentDef | undefined): { url?: string; missing: string[] } | undefined {
   if (link.envs?.length && !link.envs.includes(env.name)) return undefined;
   if (link.components?.length && (!component || !link.components.includes(component.name))) return undefined;
   if (component && !runsIn(component, env.name)) return undefined;
-  const values: Record<string, string> = { ...(env.vars ?? {}), ...(component?.vars ?? {}), env: encodeURIComponent(env.name) };
-  if (component) values.component = encodeURIComponent(component.name);
-  let missing = false;
-  const url = link.url.replace(/\{([\w.-]+)\}/g, (_, key: string) => {
-    if (values[key] === undefined) {
-      missing = true;
-      return '';
-    }
-    return values[key];
-  });
-  if (missing || !/^https?:\/\//i.test(url)) return undefined;
-  return url;
+  const raw: Record<string, string> = { ...(env.vars ?? {}), ...(component?.vars ?? {}), env: env.name };
+  if (component) raw.component = component.name;
+  const missing = new Set<string>();
+  const fill = (template: string, enc: (k: string, v: string) => string) =>
+    template.replace(/\{([\w.-]+)\}/g, (_, key: string) => {
+      const v = raw[key];
+      if (v === undefined || v === '') {
+        missing.add(key);
+        return '';
+      }
+      return enc(key, v);
+    });
+  let url: string;
+  if (link.type === 'victorialogs' && link.query) {
+    // Values go inside the LogsQL query (quoted), then the whole query is URL-encoded once.
+    const query = fill(link.query, (_k, v) => logsqlValue(v));
+    const base = fill(link.url, (k, v) => (k === 'env' || k === 'component' ? encodeURIComponent(v) : v));
+    url = vmuiUrl(base, query, link.range ?? '5m');
+  } else url = fill(link.url, (k, v) => (k === 'env' || k === 'component' ? encodeURIComponent(v) : v));
+  if (missing.size) return { missing: [...missing] };
+  if (!/^https?:\/\//i.test(url)) return { missing: [] };
+  return { url, missing: [] };
 }
 
 /** Whether a component runs in an environment (no "envs" list: everywhere). */
@@ -101,6 +149,19 @@ export interface ResolvedLink {
   env: string;
   component?: string;
   open?: 'panel' | 'external';
+}
+
+/** Links that apply to this pair but cannot open, with the values the profile is missing for it. */
+export function missingLinks(s: EnvSettings, envName: string, componentName?: string): { name: string; missing: string[] }[] {
+  const env = s.list.find((e) => e.name === envName);
+  if (!env) return [];
+  const component = componentName ? (s.components.find((c) => c.name === componentName) ?? { name: componentName }) : undefined;
+  return s.links.flatMap((l) => {
+    const r = linkResult(l, env, component);
+    // Without a component, a missing value may be the component's: nothing to report until one is picked.
+    if (!r || r.url || !r.missing.length || !component) return [];
+    return [{ name: l.name, missing: r.missing }];
+  });
 }
 
 export function linksFor(s: EnvSettings, envName: string, componentName?: string): ResolvedLink[] {

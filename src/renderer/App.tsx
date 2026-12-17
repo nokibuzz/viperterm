@@ -5,11 +5,12 @@ import { mapPanes, neighbor, paneIds, removePane, setRatio, splitPane } from '..
 import { agentMatchesTool, normalizeUrl } from '../shared/osc.js';
 import { findTopic, TOPICS, type TopicId } from '../shared/quiz.js';
 import { AGENT_LAUNCHERS, findAgent, skillInstallCommand, skillPackName } from '../shared/tabs.js';
-import { bookmarkGroups, findBookmark } from '../shared/links.js';
+import { bookmarkGroups, findBookmark, hostMatches } from '../shared/links.js';
 import { effectiveEnvs, profileForFolder } from '../shared/profiles.js';
 import { THEME_NAMES, type BrowserState, type InboxStatus, type LayoutNode, type MenuAction, type SavedSession, type Settings } from '../shared/types.js';
 import { api } from './api.js';
 import { FindBar } from './FindBar.js';
+import { FocusMode } from './FocusMode.js';
 import { MatrixRain, Quiz, Snow, SnakeMini, TypeSprint } from './Fun.js';
 import { runSmoke } from './smoke.js';
 import { applyEvent, emptyInbox, needsYou, type InboxCard, type InboxSession, type InboxState } from './inbox.js';
@@ -211,10 +212,19 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   };
 
   // ---- links, inbox cards, sessions ----
+  /** Hosts whose company sign-in works only in a real browser (settings + the active team profile). */
+  const externalHostsRef = useRef<string[]>([]);
+  const outside = (url: string) => {
+    if (!hostMatches(url, externalHostsRef.current)) return false;
+    api.openExternal(url);
+    const app = settingsRef.current?.browser.app;
+    flash(`Opened in ${app || 'your default browser'}: ${new URL(url).host} is set to open outside ViperTerm`);
+    return true;
+  };
   const openLink = useCallback((url: string, other: boolean) => {
     const target = settingsRef.current!.links;
     const useBrowser = other ? target !== 'browser' : target === 'browser';
-    if (useBrowser && /^https?:\/\//i.test(url)) {
+    if (useBrowser && /^https?:\/\//i.test(url) && !outside(url)) {
       setSide('browser');
       api.browserNavigate(url);
     } else api.openExternal(url);
@@ -235,12 +245,14 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   // A team profile whose "folders" match this tab's folder wins; else the one you picked; else your own.
   const activeProfile = profileForFolder(settings.profiles, activePane?.cwd) ?? settings.profiles.find((x) => x.id === settings.activeProfile);
   const envs = effectiveEnvs(settings.environments, activeProfile);
+  externalHostsRef.current = [...settings.browser.external, ...(activeProfile?.browser?.external ?? [])];
   const teamLinks = activeProfile?.links ?? [];
   const guessFor = (p?: TermPane) => guessComponent(envs, [p?.git.root, p?.cwd]);
   const openEnvLink = useCallback((l: ResolvedLink, where?: 'panel' | 'external') => {
     localStorage.setItem('env', l.env);
     const target = where ?? l.open ?? (settings.links === 'external' ? 'external' : 'panel');
     if (target === 'external') return api.openExternal(l.url);
+    if (outside(l.url)) return;
     setSide('browser');
     api.browserNavigate(l.url);
   }, [settings.links]);
@@ -732,6 +744,13 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
               {attentionCount ? `${attentionCount} needs you` : `${yourTurnCount} your turn`} · ⌘J
             </button>
           )}
+          <FocusMode
+            settings={settings.focus}
+            save={(f) => saveSettings({ focus: { ...settings.focus, ...f } })}
+            hidePanel={() => setSide(undefined)}
+            nowCards={[...inbox.cards.values()].filter((c) => c.bucket === 'now').map((c) => ({ id: c.id, title: c.title }))}
+            focusPane={(id) => void focusPane(id)}
+          />
           <button className={side === 'inbox' ? 'on' : ''} onClick={() => toggleSide('inbox')} title="Inbox (⌘I)">
             Inbox{nowCount ? <span className="badge">{nowCount}</span> : null}
           </button>
@@ -801,6 +820,11 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
               envLinks: envs.links.length,
               bookmarks: settings.bookmarks,
               browserEnv: settings.browserEnv && settings.links === 'browser',
+              demo: !!settings.devInbox.demo,
+              configured: inbox.configured,
+              browserApp: settings.browser.app,
+              externalHosts: externalHostsRef.current,
+              shellAssist: settings.shellAssist,
             }}
           />
         )}
