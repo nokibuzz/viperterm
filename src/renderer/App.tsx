@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { IMarker } from '@xterm/xterm';
 import { guessComponent, isDeployCommand, linksFor, parseDeploy, type ResolvedLink } from '../shared/envs.js';
-import { mapPanes, neighbor, paneIds, removePane, setRatio, splitPane } from '../shared/layout.js';
+import { balance, mapPanes, neighbor, paneIds, parentDir, removePane, setRatio, splitPane } from '../shared/layout.js';
+import { emptyTrail, popClosed, pushClosed, step, visit, type ClosedPane } from '../shared/panes.js';
 import { agentMatchesTool, normalizeUrl } from '../shared/osc.js';
 import { findTopic, TOPICS, type TopicId } from '../shared/quiz.js';
 import { AGENT_LAUNCHERS, findAgent, skillInstallCommand, skillPackName } from '../shared/tabs.js';
@@ -27,6 +28,8 @@ interface Tab {
   active: string;
   /** A name you gave the tab (double-click it). */
   name?: string;
+  /** The pane that fills the tab for now (⇧⌘↩); the split comes back when you press it again. */
+  zoomed?: string;
 }
 
 let seq = 0;
@@ -42,7 +45,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   const [activeTab, setActiveTab] = useState(0);
   const [side, setSide] = useState<SideView | undefined>(() => (localStorage.getItem('side') as SideView | null) ?? undefined);
   const [sideWidth, setSideWidth] = useState(() => Number(localStorage.getItem('sideWidth')) || 400);
-  const [palette, setPalette] = useState<'commands' | 'history' | 'agents'>();
+  const [palette, setPalette] = useState<'commands' | 'history' | 'agents' | 'goto'>();
   const [history, setHistory] = useState<string[]>([]);
   const [findFor, setFindFor] = useState<string>();
   const [inbox, setInbox] = useState<InboxState>(emptyInbox);
@@ -128,19 +131,24 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     const ti = ts.findIndex((t) => paneIds(t.layout).includes(id));
     if (ti < 0) return false;
     setActiveTab(ti);
-    setTabs((cur) => cur.map((t, i) => (i === ti ? { ...t, active: id } : t)));
+    setTabs((cur) => cur.map((t, i) => (i === ti ? { ...t, active: id, zoomed: t.zoomed && t.zoomed !== id ? undefined : t.zoomed } : t)));
     const p = terminals.get(id);
     p?.seen();
     setTimeout(() => p?.focus(), 0);
     return true;
   }, [terminals]);
 
-  const closePane = useCallback((id: string, kill: boolean) => {
+  const closed = useRef<ClosedPane[]>([]);
+  const closePane = useCallback((id: string, kill: boolean, record = kill) => {
     setTabs((ts) => {
       const ti = ts.findIndex((t) => paneIds(t.layout).includes(id));
       if (ti < 0) return ts;
       const t = ts[ti];
       const layout = removePane(t.layout, id);
+      if (record) {
+        const cwd = terminals.get(id)?.cwd;
+        closed.current = pushClosed(closed.current, layout ? { cwd, tabId: t.id, dir: parentDir(t.layout, id), at: Date.now() } : { cwd, tabName: t.name, tabIndex: ti, at: Date.now() });
+      }
       terminals.dispose(id, kill);
       if (findFor === id) setFindFor(undefined);
       if (!layout) {
@@ -153,7 +161,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         return next;
       }
       const ids = paneIds(layout);
-      return ts.map((x, i) => (i === ti ? { ...x, layout, active: ids.includes(x.active) ? x.active : ids[0] } : x));
+      return ts.map((x, i) => (i === ti ? { ...x, layout, active: ids.includes(x.active) ? x.active : ids[0], zoomed: x.zoomed === id ? undefined : x.zoomed } : x));
     });
   }, [terminals, findFor]);
   closePaneRef.current = closePane;
@@ -163,8 +171,60 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     if (!t) return;
     const cwd = terminals.get(t.active)?.cwd;
     const id = createPane({ cwd });
-    setTabs((ts) => ts.map((x, i) => (i === activeRef.current ? { ...x, layout: splitPane(x.layout, x.active, dir, id, cwd), active: id } : x)));
+    setTabs((ts) => ts.map((x, i) => (i === activeRef.current ? { ...x, layout: splitPane(x.layout, x.active, dir, id, cwd), active: id, zoomed: undefined } : x)));
   }, [createPane, terminals]);
+
+  /** Close a whole tab: one entry to reopen, not one per pane. */
+  const closeTab = (ti: number) => {
+    const t = tabsRef.current[ti];
+    if (!t) return;
+    const ids = paneIds(t.layout);
+    closed.current = pushClosed(closed.current, { cwd: terminals.get(t.active)?.cwd, tabName: t.name, tabIndex: ti, at: Date.now() });
+    for (const id of ids) closePane(id, true, false);
+  };
+
+  /** ⇧⌘T: the last pane or tab you closed (within five minutes) opens again in its folder. */
+  const reopenClosed = () => {
+    const { entry, rest } = popClosed(closed.current, Date.now());
+    closed.current = rest;
+    if (!entry) return flash('Nothing to reopen: panes closed in the last five minutes come back with ⇧⌘T');
+    const ti = entry.tabId ? tabsRef.current.findIndex((t) => t.id === entry.tabId) : -1;
+    if (ti >= 0) {
+      const id = createPane({ cwd: entry.cwd });
+      setActiveTab(ti);
+      setTabs((ts) => ts.map((x, i) => (i === ti ? { ...x, layout: splitPane(x.layout, x.active, entry.dir ?? 'row', id, entry.cwd), active: id, zoomed: undefined } : x)));
+      return;
+    }
+    const id = createPane({ cwd: entry.cwd });
+    setTabs((ts) => {
+      const at = Math.min(entry.tabIndex ?? ts.length, ts.length);
+      const next = [...ts.slice(0, at), { id: newId('t'), layout: { type: 'pane', id } as LayoutNode, active: id, name: entry.tabName }, ...ts.slice(at)];
+      setActiveTab(at);
+      return next;
+    });
+  };
+
+  /** ⇧⌘↩: the active pane fills the tab, or the split comes back. */
+  const toggleZoom = () => {
+    const t = tabsRef.current[activeRef.current];
+    if (!t) return;
+    if (!t.zoomed && paneIds(t.layout).length < 2) return flash('Zoom works when the tab is split (⌘D)');
+    setTabs((ts) => ts.map((x, i) => (i === activeRef.current ? { ...x, zoomed: x.zoomed ? undefined : x.active } : x)));
+  };
+
+  const balanceSplits = () => setTabs((ts) => ts.map((x, i) => (i === activeRef.current ? { ...x, layout: balance(x.layout) } : x)));
+
+  const moveTab = (dir: -1 | 1) => {
+    const from = activeRef.current;
+    const to = from + dir;
+    if (to < 0 || to >= tabsRef.current.length) return;
+    setTabs((ts) => {
+      const next = [...ts];
+      [next[from], next[to]] = [next[to], next[from]];
+      return next;
+    });
+    setActiveTab(to);
+  };
 
   const runInTab = useCallback((command: string) => newTab({ input: command }), [newTab]);
 
@@ -419,6 +479,18 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     return () => clearTimeout(handle);
   }, [tabs, activeTab, terminals, terminals.version]);
 
+  // ---- back and forward between the panes you used (⌥⌘[ and ⌥⌘]) ----
+  const trail = useRef(emptyTrail());
+  const activeId = activeTabObj?.active;
+  useEffect(() => {
+    if (activeId) trail.current = visit(trail.current, activeId);
+  }, [activeId]);
+  const goTrail = (dir: -1 | 1) => {
+    const r = step(trail.current, dir, (id) => !!terminals.get(id));
+    trail.current = r.trail;
+    if (r.id) focusPane(r.id);
+  };
+
   // ---- focus the active pane, clear its badges ----
   useEffect(() => {
     if (!activePane || palette || findFor || game) return;
@@ -590,6 +662,22 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         return fontSize(-1);
       case 'font-reset':
         return fontSize('reset');
+      case 'reopen-closed':
+        return reopenClosed();
+      case 'zoom-pane':
+        return toggleZoom();
+      case 'balance-splits':
+        return balanceSplits();
+      case 'move-tab-left':
+        return moveTab(-1);
+      case 'move-tab-right':
+        return moveTab(1);
+      case 'pane-back':
+        return goTrail(-1);
+      case 'pane-forward':
+        return goTrail(1);
+      case 'go-to':
+        return setPalette((p) => (p === 'goto' ? undefined : 'goto'));
     }
   };
   useEffect(() => api.onMenu((a) => actions.current(a)), []);
@@ -617,6 +705,14 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     { id: 'history', label: 'Search history', hint: '⌘R', run: openHistory },
     { id: 'find', label: 'Find in terminal', hint: '⌘F', run: () => setFindFor(activeTabObj?.active) },
     { id: 'clear', label: 'Clear terminal', hint: '⌘K', run: () => activePane?.term.clear() },
+    { id: 'go-to', label: 'Go to anything: tabs, panes, agents, inbox, folders', hint: '⌘P', run: () => setPalette('goto') },
+    { id: 'reopen-closed', label: 'Reopen the last closed pane or tab', hint: '⇧⌘T', run: reopenClosed },
+    { id: 'zoom-pane', label: `${activeTabObj?.zoomed ? 'Unzoom: show the split again' : 'Zoom pane: fill the tab with this pane'}`, hint: '⇧⌘↩', run: toggleZoom },
+    { id: 'balance-splits', label: 'Balance splits: equal sizes', hint: '⌃⌘=', run: balanceSplits },
+    { id: 'pane-back', label: 'Back to the pane you used before', hint: '⌥⌘[', run: () => goTrail(-1) },
+    { id: 'pane-forward', label: 'Forward to the next pane you used', hint: '⌥⌘]', run: () => goTrail(1) },
+    { id: 'move-tab-left', label: 'Move tab left', hint: '⌥⇧⌘←', run: () => moveTab(-1) },
+    { id: 'move-tab-right', label: 'Move tab right', hint: '⌥⇧⌘→', run: () => moveTab(1) },
     { id: 'di-full', label: 'Dev Inbox: open the full inbox in a tab', run: () => runInTab(inboxCommand ?? 'dev-inbox') },
     { id: 'di-wizard', label: 'Dev Inbox: setup wizard', hint: 'GitLab, Jira, alerts', run: () => runInTab(`${inboxCommand ?? 'dev-inbox'} wizard`) },
     { id: 'di-doctor', label: 'Dev Inbox: doctor', run: () => runInTab(`${inboxCommand ?? 'dev-inbox'} doctor`) },
@@ -653,6 +749,24 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     ...recentDirs.map((d) => ({ id: `dir-${d}`, label: `Open folder: ${d.replace(api.home, '~')}`, hint: 'new tab', run: () => newTab({ cwd: d }) })),
     ...tabs.map((t, i) => ({ id: `go-${t.id}`, label: `Go to tab ${i + 1}: ${terminals.get(t.active)?.label() ?? ''}`, run: () => setActiveTab(i) })),
   ];
+  /** ⌘P: every pane (the ones that need you first), Inbox cards and recent folders, in one list. */
+  function gotoItems(): PaletteItem[] {
+    const panes = tabs.flatMap((t, ti) => paneIds(t.layout).map((id) => ({ t, ti, p: terminals.get(id) }))).filter((x): x is { t: Tab; ti: number; p: TermPane } => !!x.p);
+    const rank = (p: TermPane) => STATUS_RANK.indexOf(p.status());
+    const paneItems = [...panes]
+      .sort((a, b) => rank(a.p) - rank(b.p) || a.ti - b.ti)
+      .map(({ t, ti, p }) => {
+        const d = p.describe(t.active === p.id ? t.name : undefined);
+        const where = p.cwd?.replace(api.home, '~');
+        const status = STATUS_TEXT[p.status()];
+        return { id: `gp-${p.id}`, label: `${d.title}${d.detail ? ` · ${d.detail}` : ''}`, hint: [`tab ${ti + 1}`, status, where].filter(Boolean).join(' · '), run: () => void focusPane(p.id) };
+      });
+    const cards = [...inbox.cards.values()]
+      .filter((c) => c.bucket !== 'digest')
+      .map((c) => ({ id: `gc-${c.id}`, label: `Inbox: ${c.title}`, hint: [c.bucket === 'now' ? 'needs you now' : 'today', c.category].filter(Boolean).join(' · '), run: () => openCard(c) }));
+    const dirs = recentDirs.map((d) => ({ id: `gd-${d}`, label: `Folder: ${d.replace(api.home, '~')}`, hint: 'new tab', run: () => newTab({ cwd: d }) }));
+    return [...paneItems, ...cards, ...dirs];
+  }
   const historyItems: PaletteItem[] = history.map((cmd, i) => ({
     id: `h${i}`,
     label: cmd,
@@ -718,13 +832,13 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
                     {d.detail && <span className="tab-detail">{d.detail}</span>}
                   </span>
                 )}
-                {panes.length > 1 && <span className="tab-count">{panes.length}</span>}
+                {panes.length > 1 && <span className="tab-count" title={t.zoomed ? 'One pane fills the tab: ⇧⌘↩ shows the split again' : undefined}>{t.zoomed ? `⤢ ${panes.length}` : panes.length}</span>}
                 <button
                   className="tab-close"
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={() => {
                     if (panes.some((p) => p.busy()) && !window.confirm(`Close this tab? Something is still running.`)) return;
-                    for (const id of paneIds(t.layout)) closePane(id, true);
+                    closeTab(i);
                   }}
                 >
                   ×
@@ -766,8 +880,9 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       <div className="main">
         <div className="workspace">
           {tabs.map((t, i) => (
-            <div key={t.id} className="tab-body" style={{ display: i === activeTab ? 'flex' : 'none' }}>
+            <div key={t.id} className={`tab-body ${t.zoomed ? 'zoom' : ''}`} style={{ display: i === activeTab ? 'flex' : 'none' }}>
               <LayoutView
+                zoomed={t.zoomed}
                 node={t.layout}
                 terminals={terminals}
                 active={t.active}
@@ -831,6 +946,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         )}
       </div>
       {palette === 'commands' && <Palette items={commandItems} extra={urlItems} placeholder="Type a command or a web address" onClose={() => setPalette(undefined)} />}
+      {palette === 'goto' && <Palette items={gotoItems()} placeholder="Go to a tab, pane, agent, Inbox card or folder" empty="Nothing open yet." onClose={() => setPalette(undefined)} />}
       {palette === 'agents' && (
         <Palette
           items={agentItems()}

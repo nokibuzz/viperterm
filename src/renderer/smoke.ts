@@ -21,7 +21,7 @@ export interface SmokeCtx {
   setFx: Dispatch<SetStateAction<{ snow?: boolean; matrix?: boolean }>>;
   setGame: Dispatch<SetStateAction<'quiz' | 'snake' | 'sprint' | 'about' | undefined>>;
   openQuiz: (topic?: TopicId) => void;
-  setPalette: Dispatch<SetStateAction<'commands' | 'history' | 'agents' | undefined>>;
+  setPalette: Dispatch<SetStateAction<'commands' | 'history' | 'agents' | 'goto' | undefined>>;
   getAgents: () => string[];
   nextAttention: () => void;
   copyOutput: () => void;
@@ -308,6 +308,36 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await sleep(200);
     ctx().actions.current('close');
     check('close pane returns to one pane', await until(() => ctx().terminals.all().length === 1, 5000));
+    ctx().actions.current('focus-left');
+    await sleep(300);
+
+    // Reopen the closed pane, zoom it, go back to the pane before, Go to Anything.
+    const tabOf = () => ctx().getTabs().find((t) => JSON.stringify(t.layout).includes(p.id));
+    ctx().actions.current('reopen-closed');
+    check('⇧⌘T reopens the closed pane in the split', await until(() => ctx().terminals.all().length === 2 && tabOf()?.active !== p.id, 8000), ctx().terminals.all().length);
+    const reopened = ctx().terminals.get(tabOf()!.active)!;
+    await until(() => reopened.prompts.length > 0 && screen(reopened).trim().length > 0, 8000);
+    const colsBefore = reopened.term.cols;
+    const textBefore = screen(reopened).trim().slice(0, 80);
+    ctx().actions.current('zoom-pane');
+    const zoomed = await until(() => {
+      const z = document.querySelector('.tab-body.zoom .pane.zoomed') as HTMLElement | null;
+      const body = z?.closest('.tab-body') as HTMLElement | null;
+      return z && body && Math.abs(z.getBoundingClientRect().width - body.getBoundingClientRect().width) < 2;
+    }, 3000);
+    check('⇧⌘↩ zooms the pane to fill the tab', zoomed && (await until(() => reopened.term.cols > colsBefore * 1.6, 3000)), { colsBefore, cols: reopened.term.cols, textBefore, text: screen(reopened).trim().slice(0, 80), cwd: reopened.cwd });
+    await sleep(600);
+    await api.smokeShot('zoom');
+    ctx().actions.current('pane-back');
+    check('⌥⌘[ goes back to the pane before, and leaves zoom', await until(() => tabOf()?.active === p.id && !document.querySelector('.tab-body.zoom'), 3000), tabOf()?.active);
+    ctx().setPalette('goto');
+    const gotoLabels = () => [...document.querySelectorAll('.palette-item .label')].map((e) => e.textContent ?? '');
+    check('⌘P lists every pane', await until(() => document.querySelector('.palette input[placeholder^="Go to"]') && document.querySelectorAll('.palette-item[class*="palette-item"]').length >= 2, 2000), gotoLabels().slice(0, 4));
+    ctx().setPalette(undefined);
+    ctx().actions.current('pane-forward');
+    await until(() => tabOf()?.active !== p.id, 2000);
+    ctx().actions.current('close');
+    await until(() => ctx().terminals.all().length === 1, 5000);
     ctx().actions.current('focus-left');
     await sleep(300);
 

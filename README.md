@@ -26,7 +26,9 @@ keeps all of that next to your shell:
 | open a link without leaving the terminal | ⌘+click, `vt open <url>`, or any tool that opens a browser (`gh`, `vite`, Python). It loads in the built-in browser panel. |
 | check a deploy | `vt env prod payments-api` opens Argo CD, logs or the app from your URL patterns. You need no API token. |
 | see your merge requests and alerts | The inbox panel (⌘I) shows [Dev Inbox](https://github.com/nokibuzz/dev-inbox) cards. |
-| know what to fix after an agent run | ⌘J jumps to the next tab that needs you. ⌥⌘C copies what the last command printed, to paste into an agent or a ticket. |
+| know what to fix after an agent run | ⌘J jumps to the next tab that needs you, and ⌥⌘[ takes you back to where you were. ⌥⌘C copies what the last command printed, to paste into an agent or a ticket. |
+| find a pane among many tabs | ⌘P (**Go to anything**) lists every pane, the ones that need you first, with your Inbox cards and recent folders. |
+| close a pane by mistake | ⇧⌘T opens it again in the same folder and the same split, for five minutes. |
 | keep docs and dashboards one key away | The **Links** panel (⇧⌘L): your quick links, plus AI docs and agentic-development learning material that you can hide. |
 | set it up right | The **Guide** panel (⇧⌘G) checks shell integration, agents, Dev Inbox, skills and environment links, with a button for each missing step. |
 | type less and fix typos | **Shell assist**: a gray suggestion from your history as you type (→ accepts), syntax colors, `correct gti to git?`, menu completion, and Up/Down that search for what you typed. |
@@ -86,9 +88,13 @@ The first time, ViperTerm opens the [Guide](#guide) and offers to install the
 | ⌘T / ⇧⌘N | New tab / new agent tab |
 | ⌘D / ⇧⌘D | Split right / split down |
 | ⌥⌘ + arrows | Move between panes |
+| ⌥⌘[ / ⌥⌘] | Back / forward to the panes you used, across tabs (after ⌘J, for example) |
+| ⇧⌘↩ | Zoom the pane to fill the tab; again to show the split. ⌃⌘= balances the splits. |
 | ⌘1…⌘9, ⇧⌘[ ⇧⌘] | Go to a tab |
-| ⌘W | Close the pane (asks first if something is running) |
+| ⌘W / ⇧⌘T | Close the pane (asks first if something is running) / reopen the last closed pane or tab (five minutes) |
+| ⌥⇧⌘← / ⌥⇧⌘→ | Move the tab left / right |
 | ⇧⌘P | Command palette: every action, themes, fun, recent folders, or type a web address |
+| ⌘P | Go to anything: every pane (the ones that need you first), Inbox cards, recent folders |
 | ⌘R | Search shell history. Enter types the command; you press Enter to run it. |
 | ⌘F / ⌘K | Find / clear |
 | ⌘↑ / ⌘↓ | Jump to the previous / next command |
@@ -528,6 +534,7 @@ focus music file (pick it in ◎ Focus).
   - tab names for a running command, an idle git folder and an agent with its topic;
   - a stand-in agent detected as *working* and stopped with Ctrl+C (exit 130);
   - splits, a bell badge in a background pane, the *needs you* counter and ⌘J;
+  - reopening a closed pane (⇧⌘T), zooming it to the full tab, going back to the pane before, and ⌘P;
   - copying the last command's output, and Shift+Enter and Enter as real key presses (only a line feed, only a carriage return);
   - `vt ext` opening the default browser (recorded, not opened, during the run);
   - a dropped folder typed as an escaped path, and an unknown Dev Inbox event not counting as connected;
