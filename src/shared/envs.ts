@@ -26,7 +26,7 @@ export interface LinkDef {
   open?: 'panel' | 'external';
   /**
    * "victorialogs": `url` is the VictoriaLogs UI (…/select/vmui/) and `query` a LogsQL template, e.g.
-   * team:="pse" service_name:="{logsService}" environment:="{logsEnv}". Values are quoted safely and the
+   * team:="payments" service_name:="{logsService}" environment:="{logsEnv}". Values are quoted safely and the
    * time range ("5m", "1h") is set in the UI. Missing values are named, never left empty.
    */
   type?: 'victorialogs';

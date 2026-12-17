@@ -104,6 +104,7 @@ body.dragging .term-host, body.dragging .browser-area { pointer-events: none; }
 .row-main { display: flex; flex-direction: column; min-width: 0; }
 .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-sub { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.card-cat { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: 10.5px; line-height: 15px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .muted { color: var(--muted); }
 .small { font-size: 11.5px; }
 .notice { font-size: 12px; padding: 7px 9px; border-radius: 7px; background: var(--raised); margin: 6px 0; }

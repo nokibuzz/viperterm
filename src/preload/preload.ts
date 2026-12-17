@@ -65,6 +65,8 @@ const api: ViperApi & SmokeApi = {
   inboxTask: (op, id, input) => ipcRenderer.invoke('inbox:task', op, id, input),
   inboxFocus: (minutes) => ipcRenderer.send('inbox:focus', minutes),
   focusMusic: (cmd, arg) => ipcRenderer.send('focus:music', cmd, arg),
+  focusChooseMusic: () => ipcRenderer.invoke('focus:choose-music'),
+  focusRemoveMusic: () => ipcRenderer.send('focus:remove-music'),
   onFocusMusic: listen('focus:music'),
   browsersInstalled: () => ipcRenderer.invoke('browsers:installed'),
   browserSignIn: () => ipcRenderer.invoke('browser:signin'),

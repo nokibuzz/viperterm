@@ -245,7 +245,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   // A team profile whose "folders" match this tab's folder wins; else the one you picked; else your own.
   const activeProfile = profileForFolder(settings.profiles, activePane?.cwd) ?? settings.profiles.find((x) => x.id === settings.activeProfile);
   const envs = effectiveEnvs(settings.environments, activeProfile);
-  externalHostsRef.current = [...settings.browser.external, ...(activeProfile?.browser?.external ?? [])];
+  // Every imported profile's company hosts (same rule as the main process), not only the active one's.
+  externalHostsRef.current = [...settings.browser.external, ...settings.profiles.flatMap((p) => p.browser?.external ?? [])];
   const teamLinks = activeProfile?.links ?? [];
   const guessFor = (p?: TermPane) => guessComponent(envs, [p?.git.root, p?.cwd]);
   const openEnvLink = useCallback((l: ResolvedLink, where?: 'panel' | 'external') => {

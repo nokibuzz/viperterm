@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, isAbsolute } from 'node:path';
 import { normalizeEnvs } from '../shared/envs.js';
 import { normalizeBookmarks } from '../shared/links.js';
 import { isSkillPack } from '../shared/tabs.js';
 import { parseProfile, type StoredProfile } from '../shared/profiles.js';
-import { DEFAULT_FOCUS, DEFAULT_SETTINGS, THEME_NAMES, type BrowserSettings, type FocusSettings, type Settings, type ShellAssist } from '../shared/types.js';
+import { DEFAULT_FOCUS, DEFAULT_SETTINGS, MUSIC_EXTENSIONS, THEME_NAMES, type BrowserSettings, type FocusSettings, type Settings, type ShellAssist } from '../shared/types.js';
 
 /** Settings live in one JSON file you can edit by hand. Unknown or broken values fall back to defaults. */
 export function readSettings(file: string): Settings {
@@ -53,13 +53,14 @@ const num = (v: unknown, min: number, max: number, def: number) => (typeof v ===
 
 export function normalizeFocus(f: Partial<FocusSettings>): FocusSettings {
   const d = DEFAULT_FOCUS;
-  const url = typeof f.musicUrl === 'string' && /^https:\/\/\S+$/i.test(f.musicUrl.trim()) ? f.musicUrl.trim() : d.musicUrl;
+  // Your own audio file. Old YouTube links (musicUrl, before 0.6.1) are dropped: no ads, no web page.
+  const file = typeof f.musicFile === 'string' && isAbsolute(f.musicFile) && new RegExp(`\\.(${MUSIC_EXTENSIONS.join('|')})$`, 'i').test(f.musicFile) ? f.musicFile : d.musicFile;
   const bool = (v: unknown, def: boolean) => (typeof v === 'boolean' ? v : def);
   return {
     minutes: num(f.minutes, 5, 240, d.minutes),
     breakMinutes: num(f.breakMinutes, 0, 60, d.breakMinutes),
     music: bool(f.music, d.music),
-    musicUrl: url,
+    musicFile: file,
     volume: num(f.volume, 0, 100, d.volume),
     holdNotifications: bool(f.holdNotifications, d.holdNotifications),
     hidePanel: bool(f.hidePanel, d.hidePanel),

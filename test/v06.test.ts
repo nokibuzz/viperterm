@@ -6,7 +6,6 @@ import { ssoBlock, ssoReport } from '../src/shared/sso.js';
 import { normalizeBrowser, normalizeFocus } from '../src/main/settings.js';
 import { clock, nextPhase, pauseRun, remaining, resumeRun, startRun } from '../src/renderer/focus.js';
 import { applyEvent, emptyInbox, taskIdOf } from '../src/renderer/inbox.js';
-import { DEFAULT_FOCUS_MUSIC } from '../src/shared/types.js';
 
 // SYNTHETIC data only: acme hosts, generic component names.
 const envs = normalizeEnvs({
@@ -165,10 +164,13 @@ describe('company sign-in refused in the panel', () => {
 });
 
 describe('focus mode', () => {
-  it('defaults to the focus music link and safe values', () => {
-    expect(normalizeFocus({}).musicUrl).toBe(DEFAULT_FOCUS_MUSIC);
-    expect(normalizeFocus({ minutes: 1000, volume: -5, musicUrl: 'javascript:alert(1)' })).toMatchObject({ minutes: 240, volume: 0, musicUrl: DEFAULT_FOCUS_MUSIC });
-    expect(normalizeFocus({ musicUrl: 'https://www.youtube.com/watch?v=abc' }).musicUrl).toBe('https://www.youtube.com/watch?v=abc');
+  it('focus music is your own audio file: no web page, old YouTube links dropped', () => {
+    expect(normalizeFocus({}).musicFile).toBe('');
+    expect(normalizeFocus({ minutes: 1000, volume: -5, musicFile: 'javascript:alert(1)' })).toMatchObject({ minutes: 240, volume: 0, musicFile: '' });
+    expect(normalizeFocus({ musicFile: '/Users/dev/Library/Application Support/ViperTerm/focus-music/deep focus.mp3' }).musicFile).toMatch(/deep focus\.mp3$/);
+    expect(normalizeFocus({ musicFile: 'relative/song.mp3' }).musicFile).toBe('');
+    expect(normalizeFocus({ musicFile: '/tmp/notes.txt' }).musicFile).toBe('');
+    expect('musicUrl' in normalizeFocus({ musicUrl: 'https://www.youtube.com/watch?v=abc' } as never)).toBe(false);
   });
 
   it('counts down, pauses, resumes and moves to the break', () => {
@@ -195,5 +197,32 @@ describe('Dev Inbox 0.4 events in ViperTerm', () => {
     expect(card.task?.priority).toBe('P2');
     expect(taskIdOf(card)).toBe('1a2b3c4d');
     expect(taskIdOf({ ...card, id: 'gitlab:mr:1', kind: 'mr', task: undefined })).toBeUndefined();
+  });
+});
+
+describe('0.6.1: team findings', () => {
+  it('a profile may list Jira board and dashboard links, not only ids', () => {
+    const r = parseProfile(
+      JSON.stringify({
+        kind: 'viperterm-profile',
+        format: 1,
+        id: 'acme',
+        name: 'Acme',
+        revision: 1,
+        environments: { list: [], components: [] },
+        inbox: { jira: { label: 'ACME', boards: ['https://acme.example.atlassian.net/jira/software/c/projects/PAY/boards/101', { url: 'https://acme.example.atlassian.net/jira/dashboards/20077', name: 'Payments' }, { id: 7 }, 'https://acme.example.atlassian.net/wiki/x'] } },
+        browser: { external: ['*.acme.example', 'acme.example.atlassian.net'] },
+      }),
+    );
+    expect(jiraList(r.profile?.inbox)[0]?.boards).toEqual([{ url: 'https://acme.example.atlassian.net/jira/software/c/projects/PAY/boards/101' }, { url: 'https://acme.example.atlassian.net/jira/dashboards/20077', name: 'Payments' }, { id: 7 }]);
+    expect(r.warnings.join(' ')).toMatch(/not a Jira board, dashboard, filter or search link/);
+    // Company hosts open in your real browser, where the company sign-in works.
+    expect(hostMatches('https://gitlab.acme.example/x', r.profile!.browser!.external!)).toBe(true);
+    expect(hostMatches('https://acme.example.atlassian.net/browse/PAY-1', r.profile!.browser!.external!)).toBe(true);
+  });
+
+  it('Inbox cards carry their category (your named board, or "Jira · other")', () => {
+    const s = applyEvent(emptyInbox(), { type: 'card.added', id: 'c1', bucket: 'today', rule: 'assigned', reason: 'Assigned to you', title: 'PAY-1', category: 'Sprint board', at: 'x' });
+    expect(s.cards.get('c1')?.category).toBe('Sprint board');
   });
 });

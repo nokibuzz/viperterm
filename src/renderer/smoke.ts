@@ -348,11 +348,16 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('a host set to open outside goes to the browser, not the panel', await until(async () => (await api.smokeOpened()).includes(`http://localhost:${port}/app/outside`), 3000), await api.smokeOpened());
     ctx().saveSettings({ browser: { ...(await api.settings()).browser, external: [] } });
 
-    // Focus mode, top right (music off here: no network in a smoke run).
-    ctx().saveSettings({ focus: { ...(await api.settings()).focus, music: false, breakMinutes: 0 } });
+    // Focus mode, top right, with your own music file (the smoke run picks a generated tone, SYNTHETIC).
+    ctx().saveSettings({ focus: { ...(await api.settings()).focus, music: true, breakMinutes: 0 } });
     (document.querySelector('[data-focus-button]') as HTMLButtonElement | null)?.click();
+    (await until(() => document.querySelector('[data-focus-choose]'), 2000) as HTMLButtonElement | null)?.click();
+    check('focus music takes your own audio file and keeps a copy', await until(async () => /smoke tone/.test(document.querySelector('[data-focus-track]')?.textContent ?? '') && /\/focus-music\/smoke tone\.wav$/.test((await api.settings()).focus.musicFile), 3000), (await api.settings()).focus.musicFile);
     (await until(() => document.querySelector('[data-focus-start="25"]'), 2000) as HTMLButtonElement | null)?.click();
-    check('focus starts a 25 min block', await until(() => /^◎ 2[45]:\d\d$/.test(document.querySelector('[data-focus-button]')?.textContent ?? ''), 3000), document.querySelector('[data-focus-button]')?.textContent);
+    check('focus starts a 25 min block', await until(() => /^◎ (25:00|24:[45]\d)$/.test(document.querySelector('[data-focus-button]')?.textContent ?? ''), 3000), document.querySelector('[data-focus-button]')?.textContent);
+    (document.querySelector('[data-focus-button]') as HTMLButtonElement | null)?.click();
+    check('focus music plays the file, no web page', await until(() => /♪ smoke tone⏸/.test(document.querySelector('[data-focus-music]')?.textContent ?? ''), 5000), document.querySelector('[data-focus-music]')?.textContent);
+    (document.querySelector('[data-focus-button]') as HTMLButtonElement | null)?.click();
     await api.smokeShot('focus');
     (document.querySelector('[data-focus-button]') as HTMLButtonElement | null)?.click();
     (await until(() => document.querySelector('[data-focus-stop]'), 2000) as HTMLButtonElement | null)?.click();

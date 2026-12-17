@@ -36,8 +36,11 @@ export interface JiraDefaults {
   /** Your name for this Jira when there are several ("Incident Management"). */
   label?: string;
   site?: string;
-  /** Board ids; `name` is what cards show ("Spring board"). */
-  boards?: Array<{ id: number; name?: string }>;
+  /**
+   * What the team follows: the full link of a board, dashboard, filter or JQL search (`url`), or an old board
+   * `id`. `name` is the category its cards show ("Spring board"); other cards say "Jira · other".
+   */
+  boards?: Array<{ id?: number; url?: string; name?: string }>;
   approvalStatuses?: string[];
 }
 
@@ -111,14 +114,24 @@ export function readInbox(raw: unknown, errors: string[], warnings: string[]): I
   const out: InboxDefaults = {};
   const readJira = (j: Record<string, unknown>, path: string): JiraDefaults => {
     const boards = Array.isArray(j.boards)
-      ? j.boards.flatMap((b, i) => {
-          const o = (typeof b === 'number' ? { id: b } : b) as { id?: unknown; name?: unknown };
+      ? j.boards.flatMap((b, i): NonNullable<JiraDefaults['boards']> => {
+          const o = (typeof b === 'number' ? { id: b } : typeof b === 'string' ? { url: b } : b) as { id?: unknown; name?: unknown; url?: unknown };
+          const name = text(o?.name) ? { name: text(o.name) } : {};
+          const link = text(o?.url);
+          // A board, dashboard, filter or search link; Dev Inbox reads which one it is.
+          if (link) {
+            if (!/^https:\/\/[\w.-]+(:\d+)?\/\S*$/i.test(link) || !/\/boards\/\d+|rapidView=\d+|\/dashboards\/\d+|selectPageId=\d+|[?&]filter=\d+|\/filters\/\d+|[?&]jql=/i.test(link)) {
+              warnings.push(`"${path}.boards[${i}]" skipped: "${link.slice(0, 80)}" is not a Jira board, dashboard, filter or search link.`);
+              return [];
+            }
+            return [{ url: link, ...name }];
+          }
           const id = Number(o?.id);
           if (!Number.isInteger(id) || id <= 0) {
-            warnings.push(`"${path}.boards[${i}]" skipped: needs a numeric board id.`);
+            warnings.push(`"${path}.boards[${i}]" skipped: needs a board link (url) or a numeric board id.`);
             return [];
           }
-          return [{ id, ...(text(o.name) ? { name: text(o.name) } : {}) }];
+          return [{ id, ...name }];
         })
       : undefined;
     const site = url(`${path}.site`, j.site);

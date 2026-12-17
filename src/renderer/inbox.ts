@@ -10,6 +10,8 @@ export interface InboxCard {
   url?: string;
   /** What the card is about: "task", "meeting", "mr", "deploy"… (Dev Inbox 0.4+). */
   kind?: string;
+  /** Where it comes from: your named Jira board ("Payments sprint"), "Jira · other", GitLab, Teams… (Dev Inbox 0.5+). */
+  category?: string;
   /** Your own task (card id "task:<id>"). */
   task?: InboxTaskInfo;
   at: string;

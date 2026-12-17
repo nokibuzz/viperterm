@@ -66,8 +66,8 @@ export interface FocusSettings {
   breakMinutes: number;
   /** Play music while focusing. */
   music: boolean;
-  /** A YouTube video or playlist link, or any page that plays audio. */
-  musicUrl: string;
+  /** Your own audio file (.mp3, .m4a, .wav…), kept in ViperTerm's folder; "" until you pick one. Played on a loop. */
+  musicFile: string;
   /** 0–100. */
   volume: number;
   /** Hold notifications that can wait (finished commands, "your turn"). Permission prompts and failures still come. */
@@ -129,10 +129,10 @@ export interface SignInStatus {
   policySources: string[];
 }
 
-/** Calm, wordless focus music: the default link (change it in Focus → Music). */
-export const DEFAULT_FOCUS_MUSIC = 'https://www.youtube.com/watch?v=Uhmq6gmLpGQ&list=RDz1g_Wu7dOWk';
+/** Audio files focus music takes. Chromium plays all of them without extra codecs. */
+export const MUSIC_EXTENSIONS = ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'flac'];
 
-export const DEFAULT_FOCUS: FocusSettings = { minutes: 50, breakMinutes: 10, music: true, musicUrl: DEFAULT_FOCUS_MUSIC, volume: 40, holdNotifications: true, hidePanel: false, devInbox: true };
+export const DEFAULT_FOCUS: FocusSettings = { minutes: 50, breakMinutes: 10, music: true, musicFile: '', volume: 40, holdNotifications: true, hidePanel: false, devInbox: true };
 
 export const DEFAULT_SETTINGS: Settings = {
   fontFamily: '"JetBrains Mono", "MesloLGS NF", "SF Mono", Menlo, monospace',
@@ -202,7 +202,7 @@ export interface SavedSession {
 export type InboxEvent =
   | { type: 'session'; id: string; kind: string; tool: string; where: string; state: string; waitingFor?: string; detail?: string; exitCode?: number; at: string }
   | { type: 'session.end'; id: string; at: string }
-  | { type: 'card.added' | 'card.changed'; id: string; bucket: 'now' | 'today' | 'digest'; rule: string; reason: string; title: string; ref?: string; url?: string; kind?: string; task?: InboxTaskInfo; at: string; synthetic?: boolean }
+  | { type: 'card.added' | 'card.changed'; id: string; bucket: 'now' | 'today' | 'digest'; rule: string; reason: string; title: string; ref?: string; url?: string; kind?: string; category?: string; task?: InboxTaskInfo; at: string; synthetic?: boolean }
   | { type: 'card.removed'; id: string; title: string; at: string }
   | { type: 'ready'; id: string; version: string; protocol: number; synthetic: boolean; configured?: boolean; at: string }
   | ({ type: 'source' } & InboxSourceHealth);
@@ -265,9 +265,11 @@ export interface FocusMusicState {
   on: boolean;
   playing: boolean;
   title: string;
-  /** The player window is visible. */
+  /** Always false since 0.6.1 (no player window to show: the music is your own file). */
   shown: boolean;
   volume: number;
+  /** The file cannot be played. */
+  error?: string;
 }
 
 /** A browser installed on this Mac, for "open in". */
@@ -382,7 +384,12 @@ export interface ViperApi {
   /** `dev-inbox focus <minutes|off>`: Dev Inbox alerts let only "needs you now" through. */
   inboxFocus(minutes: number | 'off'): void;
 
-  focusMusic(cmd: 'play' | 'pause' | 'resume' | 'stop' | 'show' | 'volume', arg?: { url?: string; volume?: number }): void;
+  /** Plays settings.focus.musicFile; pause, resume, stop, volume. */
+  focusMusic(cmd: 'play' | 'pause' | 'resume' | 'stop' | 'volume', arg?: { volume?: number }): void;
+  /** Pick an audio file (.mp3…): copied into ViperTerm's folder and saved as the focus music. */
+  focusChooseMusic(): Promise<{ ok: boolean; name?: string; error?: string } | undefined>;
+  /** Forget the focus music file. */
+  focusRemoveMusic(): void;
   onFocusMusic(cb: (s: FocusMusicState) => void): () => void;
   browsersInstalled(): Promise<InstalledBrowser[]>;
   browserSignIn(): Promise<SignInStatus>;
