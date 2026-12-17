@@ -578,6 +578,7 @@ npm run dist       # universal DMG and zip in release/
 VIPERTERM_SMOKE=/tmp/vt npx electron .                    # scripted check of the real app
 VIPERTERM_DEMO=1 VIPERTERM_SMOKE=/tmp/vt npx electron .   # demo scene for screenshots
 VIPERTERM_DEMO=gif VIPERTERM_SMOKE=/tmp/vt npx electron . # frames for docs/demo.gif (see frames in result.json)
+VIPERTERM_DEMO=promo VIPERTERM_SMOKE=/tmp/vt npx electron . --force-device-scale-factor=1  # trailer frames (title card, zoom, vt snow/matrix/quiz, themes, agent, Inbox)
 ```
 
 Run the demo with `HOME` set to a throwaway folder that has a plain `.zshrc` and a stand-in `claude`
