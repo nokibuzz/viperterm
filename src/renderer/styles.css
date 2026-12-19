@@ -252,3 +252,69 @@ kbd { font: 11px Menlo, monospace; border: 1px solid var(--border); border-radiu
 
 .assist-pick { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 12px; }
 .assist-pick label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+
+/* Vipi: the viper emblem on the status line (vt pet). */
+.vipi-lane { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; z-index: 6; }
+.vipi { position: absolute; left: -17px; bottom: 1px; width: 34px; height: 34px; cursor: pointer; }
+.vipi-face { position: absolute; inset: 3px; border-radius: 50%; background: #06110a no-repeat; background-size: 150%; background-position: 50% 12%;
+  box-shadow: inset 0 0 0 1px #3ddc8455, 0 2px 10px #000c; animation: vipi-breathe 4.5s ease-in-out infinite; overflow: hidden; transition: filter .4s; }
+.vipi-ring { position: absolute; inset: 0; border-radius: 50%; opacity: 0; transition: opacity .3s; }
+.vipi-eye { position: absolute; top: 25%; width: 26%; height: 22%; border-radius: 50%; opacity: 0; transition: opacity .3s;
+  background: radial-gradient(circle, #ff5a4a 0%, #e0222fcc 35%, #e0222f00 70%); mix-blend-mode: screen; }
+.vipi-eye.l { left: 22%; }
+.vipi-eye.r { right: 22%; }
+.vipi-bubble { position: absolute; bottom: 38px; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 600 10.5px -apple-system, system-ui, sans-serif;
+  color: #e8f3ea; background: #07120cf0; border: 1px solid #3ddc8455; border-radius: 8px; padding: 2px 8px; box-shadow: 0 6px 18px #000a; }
+@keyframes vipi-breathe { 50% { transform: scale(1.045); } }
+/* working: a green ring circles the emblem */
+.vipi.crawl .vipi-ring { opacity: 1; background: conic-gradient(from 0deg, #3ddc8400 0deg, #3ddc84 300deg, #b6ffcf 360deg);
+  -webkit-mask: radial-gradient(circle, transparent 58%, #000 60%); animation: vipi-spin 1.1s linear infinite; }
+@keyframes vipi-spin { to { transform: rotate(360deg); } }
+/* asleep: dim and slow */
+.vipi.sleep .vipi-face { filter: grayscale(.75) brightness(.55); animation-duration: 7s; }
+/* a passing command: a green flash */
+.vipi.eat .vipi-face { animation: vipi-gulp .5s ease-out 2; box-shadow: inset 0 0 0 1px #7dffa4, 0 0 16px #3ddc84cc; }
+@keyframes vipi-gulp { 40% { transform: scale(1.14); } }
+/* a failing command: shakes, red */
+.vipi.hiss .vipi-face { animation: vipi-shake .12s linear 10; box-shadow: inset 0 0 0 1px #e0464f, 0 0 16px #e0464fcc; }
+.vipi.hiss .vipi-eye, .vipi.alert .vipi-eye { opacity: 1; }
+@keyframes vipi-shake { 25% { transform: translateX(-2px) rotate(-4deg); } 75% { transform: translateX(2px) rotate(4deg); } }
+/* someone needs you: eyes burn, red pulse */
+.vipi.alert .vipi-face { box-shadow: inset 0 0 0 1px #ff5a5f, 0 0 0 #e0464f; animation: vipi-alert 1s ease-in-out infinite; }
+@keyframes vipi-alert { 50% { box-shadow: inset 0 0 0 1px #ff8a8e, 0 0 22px 4px #e0464fdd; transform: scale(1.08); } }
+.vipi.alert .vipi-bubble, .vipi.hiss .vipi-bubble { border-color: #e0464f99; color: #ffd9db; }
+/* a new skin after a deploy: a light sweep */
+.vipi-shine { position: absolute; inset: 3px; border-radius: 50%; overflow: hidden; pointer-events: none;
+  background: linear-gradient(115deg, transparent 30%, #ffffffcc 48%, transparent 66%) no-repeat; background-size: 250% 100%; animation: vipi-shine 1.4s ease-in-out 2; }
+@keyframes vipi-shine { from { background-position: 150% 0; } to { background-position: -60% 0; } }
+.vipi.skin-jungle .vipi-face { filter: saturate(1.2) brightness(.8); }
+.vipi.skin-ruby .vipi-face { filter: hue-rotate(-115deg) saturate(1.3); }
+.vipi.skin-obsidian .vipi-face { filter: saturate(.25) brightness(.7) contrast(1.3); }
+.vipi.skin-mint .vipi-face { filter: hue-rotate(25deg) brightness(1.2); }
+.vipi.skin-ember .vipi-face { filter: hue-rotate(-140deg) saturate(1.6) brightness(.9); }
+
+/* A long command passed after failing: the viper strikes. */
+.celebrate { position: fixed; inset: 0; z-index: 9000; pointer-events: none; overflow: hidden; display: grid; place-items: center; }
+.celebrate-flash { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 55%, #3ddc8440, transparent 60%), radial-gradient(ellipse at 50% 50%, transparent 55%, #000c 100%);
+  animation: celebrate-fade 4.2s ease forwards; }
+.celebrate-wave { position: absolute; left: 50%; top: 46%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 3px solid #7dffa4;
+  box-shadow: 0 0 24px #3ddc84, inset 0 0 18px #3ddc8488; animation: celebrate-wave 1.4s cubic-bezier(.1,.6,.3,1) .25s forwards; opacity: 0; }
+.celebrate-wave.late { animation-delay: .5s; border-color: #e0464f; box-shadow: 0 0 24px #e0464f; }
+@keyframes celebrate-wave { 0% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(28); } }
+.celebrate-viper { position: absolute; left: 50%; top: 46%; width: 380px; height: 380px; margin: -220px 0 0 -190px;
+  filter: drop-shadow(0 0 30px #3ddc8499) drop-shadow(0 24px 40px #000); animation: celebrate-strike 4.2s cubic-bezier(.2,.9,.25,1) forwards; }
+@keyframes celebrate-strike {
+  0% { opacity: 0; transform: translateY(260px) scale(.25); filter: blur(10px) drop-shadow(0 0 30px #3ddc8499); }
+  12% { opacity: 1; transform: translateY(-18px) scale(1.12); filter: blur(0) drop-shadow(0 0 40px #3ddc84cc); }
+  20% { transform: translateY(0) scale(1); filter: blur(0) drop-shadow(0 0 34px #3ddc84aa); }
+  78% { opacity: 1; transform: translateY(0) scale(1.02); filter: blur(0) drop-shadow(0 0 34px #3ddc84aa); }
+  100% { opacity: 0; transform: translateY(-30px) scale(.9); filter: blur(6px) drop-shadow(0 0 30px #3ddc8466); }
+}
+.celebrate-banner { position: absolute; left: 50%; top: calc(46% + 180px); transform: translateX(-50%); text-align: center; padding: 12px 26px; border-radius: 14px;
+  background: #050d08ee; border: 1px solid #3ddc8466; box-shadow: 0 20px 60px #000c; animation: celebrate-banner 4.2s ease forwards; opacity: 0; white-space: nowrap; }
+.celebrate-title { font: 800 28px -apple-system, system-ui, sans-serif; letter-spacing: -.3px;
+  background: linear-gradient(90deg, #7dffa4, #2fd46b 55%, #e0464f); -webkit-background-clip: text; color: transparent; }
+.celebrate-banner code { display: block; margin-top: 4px; font: 500 14px 'SF Mono', Menlo, monospace; color: #cfe9d6; }
+@keyframes celebrate-banner { 0%, 14% { opacity: 0; transform: translate(-50%, 14px); } 24% { opacity: 1; transform: translate(-50%, 0); } 80% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes celebrate-fade { 0% { opacity: 0; } 10% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .celebrate-viper, .celebrate-wave, .vipi-face, .vipi-ring { animation: none !important; } .celebrate-viper { opacity: 1; } .celebrate-banner { opacity: 1; } }

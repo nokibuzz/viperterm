@@ -12,6 +12,8 @@ import { THEME_NAMES, type BrowserState, type InboxStatus, type LayoutNode, type
 import { api } from './api.js';
 import { FindBar } from './FindBar.js';
 import { FocusMode } from './FocusMode.js';
+import { Celebrate, Vipi } from './Vipi.js';
+import { afterCommand, vipiEvent, vipiMood, type Celebration, type VipiState } from '../shared/vipi.js';
 import { MatrixRain, Quiz, Snow, SnakeMini, TypeSprint } from './Fun.js';
 import { runSmoke } from './smoke.js';
 import { applyEvent, emptyInbox, needsYou, type InboxCard, type InboxSession, type InboxState } from './inbox.js';
@@ -69,6 +71,16 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   const [deployOffer, setDeployOffer] = useState<{ cmd: string; env?: string; component?: string; links: ResolvedLink[] }>();
   const [recentDirs, setRecentDirs] = useState<string[]>(() => JSON.parse(localStorage.getItem('recentDirs') ?? '[]') as string[]);
   const [, tick] = useState(0);
+  const [vipi, setVipi] = useState<VipiState>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('vipi') ?? '{}') as Partial<VipiState>;
+      return { fed: Number(v.fed) || 0, skin: Number(v.skin) || 0 };
+    } catch {
+      return { fed: 0, skin: 0 };
+    }
+  });
+  const [celebration, setCelebration] = useState<Celebration & { at: number }>();
+  const tries = useRef<Record<string, number>>({});
 
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -405,6 +417,28 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       case 'snake':
       case 'sprint':
         return setGame(cmd);
+      case 'pet': {
+        const v = settings.vipi;
+        if (rest[0] === 'name') {
+          const name = rest.slice(1).join(' ').trim();
+          if (!name) return say(id, 'usage: vt pet name <name>', true);
+          saveSettings({ vipi: { ...v, name, enabled: true } });
+          return say(id, `Your viper is called ${name.slice(0, 20)} now.`);
+        }
+        if (rest[0] === 'party') return setCelebration({ command: 'vt pet party', attempts: 1, at: Date.now() });
+        if (rest[0] === 'celebrate') {
+          saveSettings({ vipi: { ...v, celebrate: !v.celebrate } });
+          return say(id, `Celebrations ${v.celebrate ? 'off' : 'on'}.`);
+        }
+        if (rest[0] && rest[0] !== 'on' && rest[0] !== 'off') return say(id, 'usage: vt pet [on|off] · vt pet name <name> · vt pet celebrate · vt pet party · vt feed', true);
+        const on = rest[0] ? rest[0] === 'on' : !v.enabled;
+        saveSettings({ vipi: { ...v, enabled: on } });
+        return say(id, on ? `${v.name} is back on the status line. It eats passing commands and hisses at failing ones.` : `${v.name} is asleep in its basket. vt pet brings it back.`);
+      }
+      case 'feed':
+        // A treat, not a meal: Vipi grows only from commands that pass.
+        if (!settings.vipi.enabled) saveSettings({ vipi: { ...settings.vipi, enabled: true } });
+        return setVipi((v) => ({ ...v, lastEvent: 'eat', lastEventAt: Date.now() }));
       default:
         return say(id, `viperterm: unknown command "${cmd ?? ''}". Try: vt help`, true);
     }
@@ -414,6 +448,18 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   commandRef.current = (id, rec) => {
     const key = `${id}-${rec.start}`;
     const pane = terminals.get(id);
+    // Vipi eats a passing command, hisses at a failing one and sheds its skin after a deploy.
+    if (rec.text && rec.exit !== 130) {
+      const passed = rec.exit === undefined || rec.exit === 0;
+      setVipi((v) => vipiEvent(v, passed ? (envs.links.length && isDeployCommand(envs, rec.text ?? '') ? 'deploy' : 'pass') : 'fail', Date.now()));
+    }
+    const seconds = ((rec.end ?? Date.now()) - rec.start) / 1000;
+    const after = afterCommand(tries.current, { text: rec.text, exit: rec.exit, seconds }, settingsRef.current?.vipi.celebrateAfterSeconds ?? 60);
+    tries.current = after.tries;
+    if (after.celebrate && settingsRef.current?.vipi.celebrate) {
+      setCelebration({ ...after.celebrate, at: Date.now() });
+      if (!focusedRef.current) api.notify('ViperTerm', `Green after ${after.celebrate.attempts} tries: ${after.celebrate.command}`, id);
+    }
     if (rec.marker) markers.current.set(key, rec.marker);
     setActivity((a) => [{ key, paneId: id, text: rec.text, cwd: pane?.cwd, start: rec.start, end: rec.end ?? Date.now(), exit: rec.exit }, ...a].slice(0, 500));
     const text = rec.text ?? '';
@@ -532,6 +578,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   }, [terminals, terminals.version]);
 
   useEffect(() => localStorage.setItem('side', side ?? ''), [side]);
+  useEffect(() => localStorage.setItem('vipi', JSON.stringify({ fed: vipi.fed, skin: vipi.skin })), [vipi.fed, vipi.skin]);
 
   // Which agents you have, and whether the skill packs (Speedx) are installed yet.
   useEffect(() => {
@@ -741,6 +788,9 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     ...bookmarkGroups(settings.bookmarks).flatMap((g) => g.items.map((b) => ({ id: `bm-${g.id}-${b.url}`, label: `Link: ${b.name}`, hint: g.title, run: () => openBookmark(b.url, false) }))),
     { id: 'skills', label: `Agent skills: install or update ${settings.skillPacks.map(skillPackName).join(', ') || '(none set)'}`, hint: 'Claude Code, Codex, Cursor', run: () => installSkills(settings.skillPacks) },
     { id: 'snake', label: '/snake', hint: 'the viper mini game', run: () => setGame('snake') },
+    { id: 'vipi', label: `${settings.vipi.name} on the status line: ${settings.vipi.enabled ? 'on → hide' : 'off → show'}`, hint: 'vt pet', run: () => saveSettings({ vipi: { ...settings.vipi, enabled: !settings.vipi.enabled } }) },
+    { id: 'vipi-celebrate', label: `Celebrate a long command that passes after failing: ${settings.vipi.celebrate ? 'on → turn off' : 'off → turn on'}`, hint: 'vt pet celebrate', run: () => saveSettings({ vipi: { ...settings.vipi, celebrate: !settings.vipi.celebrate } }) },
+    { id: 'vipi-party', label: '/party', hint: 'snakes across the window', run: () => setCelebration({ command: 'vt pet party', attempts: 1, at: Date.now() }) },
     { id: 'sprint', label: '/sprint', hint: 'type a command fast', run: () => setGame('sprint') },
     { id: 'about', label: 'About ViperTerm', hint: 'version, Apple Silicon or Intel', run: () => void api.about().then((a) => { setAbout(a); setGame('about'); }) },
     ...(envs.list.length
@@ -879,6 +929,17 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       </div>
       <div className="main">
         <div className="workspace">
+          {settings.vipi.enabled && activeTabObj && (() => {
+            const panes = paneIds(activeTabObj.layout).map((pid) => terminals.get(pid)).filter(Boolean) as TermPane[];
+            const mood = vipiMood({
+              now: Date.now(),
+              state: vipi,
+              running: panes.some((p) => !!p.current || p.status() === 'working'),
+              needsYou: attentionCount > 0,
+              lastActive: Math.max(0, ...terminals.all().map((p) => Math.max(p.lastOutput, p.last?.end ?? 0))),
+            });
+            return <Vipi name={settings.vipi.name} state={vipi} mood={mood} onClick={() => (mood === 'alert' ? nextAttention() : setVipi((v) => ({ ...v, lastEvent: 'eat', lastEventAt: Date.now() })))} />;
+          })()}
           {tabs.map((t, i) => (
             <div key={t.id} className={`tab-body ${t.zoomed ? 'zoom' : ''}`} style={{ display: i === activeTab ? 'flex' : 'none' }}>
               <LayoutView
@@ -1010,6 +1071,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         </div>
       )}
       {toast && <div className="toast" data-toast>{toast}</div>}
+      {celebration && <Celebrate c={celebration} onDone={() => setCelebration(undefined)} />}
       {fx.snow && <Snow />}
       {fx.matrix && <MatrixRain />}
       {game === 'quiz' && <Quiz topic={quizTopic} onClose={() => setGame(undefined)} />}

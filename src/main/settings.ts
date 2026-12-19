@@ -4,6 +4,7 @@ import { normalizeEnvs } from '../shared/envs.js';
 import { normalizeBookmarks } from '../shared/links.js';
 import { isSkillPack } from '../shared/tabs.js';
 import { parseProfile, type StoredProfile } from '../shared/profiles.js';
+import { DEFAULT_VIPI, type VipiSettings } from '../shared/vipi.js';
 import { DEFAULT_FOCUS, DEFAULT_SETTINGS, MUSIC_EXTENSIONS, THEME_NAMES, type BrowserSettings, type FocusSettings, type Settings, type ShellAssist } from '../shared/types.js';
 
 /** Settings live in one JSON file you can edit by hand. Unknown or broken values fall back to defaults. */
@@ -33,6 +34,7 @@ export function mergeSettings(base: Settings, patch: Partial<Settings>): Setting
   out.focus = normalizeFocus({ ...base.focus, ...(patch.focus ?? {}) });
   out.shellAssist = normalizeAssist({ ...base.shellAssist, ...(patch.shellAssist ?? {}) });
   out.browser = normalizeBrowser({ ...base.browser, ...(patch.browser ?? {}) });
+  out.vipi = normalizeVipi({ ...base.vipi, ...(patch.vipi ?? {}) });
   if (typeof out.devInbox.demo !== 'boolean') delete out.devInbox.demo;
   // A common hand edit: "command" at the top level instead of inside "devInbox".
   const loose = (patch as { command?: unknown }).command;
@@ -50,6 +52,17 @@ export function mergeSettings(base: Settings, patch: Partial<Settings>): Setting
 }
 
 const num = (v: unknown, min: number, max: number, def: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : def);
+
+export function normalizeVipi(v: Partial<VipiSettings>): VipiSettings {
+  const d = DEFAULT_VIPI;
+  const name = typeof v.name === 'string' ? v.name.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 20) : '';
+  return {
+    enabled: typeof v.enabled === 'boolean' ? v.enabled : d.enabled,
+    name: name || d.name,
+    celebrate: typeof v.celebrate === 'boolean' ? v.celebrate : d.celebrate,
+    celebrateAfterSeconds: num(v.celebrateAfterSeconds, 0, 3600, d.celebrateAfterSeconds),
+  };
+}
 
 export function normalizeFocus(f: Partial<FocusSettings>): FocusSettings {
   const d = DEFAULT_FOCUS;

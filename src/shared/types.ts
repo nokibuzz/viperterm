@@ -1,5 +1,6 @@
 /** Types shared by the main process, the preload bridge and the renderer. */
 
+import { DEFAULT_VIPI, type VipiSettings } from './vipi.js';
 import { DEFAULT_ENVS, type EnvSettings } from './envs.js';
 import { DEFAULT_BOOKMARKS, type BookmarkSettings } from './links.js';
 import { DEFAULT_SKILL_PACKS } from './tabs.js';
@@ -57,6 +58,8 @@ export interface Settings {
   focus: FocusSettings;
   /** Where links open when a site's sign-in does not work in the browser panel. */
   browser: BrowserSettings;
+  /** Vipi on the status line, and the celebration when a long command passes after failing. */
+  vipi: VipiSettings;
 }
 
 export interface FocusSettings {
@@ -157,6 +160,7 @@ export const DEFAULT_SETTINGS: Settings = {
   devInbox: { enabled: true },
   focus: DEFAULT_FOCUS,
   browser: { app: '', external: [], entraSso: true, integratedAuth: [] },
+  vipi: DEFAULT_VIPI,
 };
 
 export interface GitInfo {

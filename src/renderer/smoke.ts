@@ -480,6 +480,8 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('split right opens a second shell', split);
     api.ptyWrite(p.id, "sleep 0.5; printf '\\a'\r");
     check('bell in a background pane raises a badge', await until(() => p.status() === 'attention', 6000), p.status());
+    await sleep(500);
+    await api.smokeShot('vipi-alert');
     check('title bar shows how many tabs need you', await until(() => document.querySelector('[data-needs-chip]')?.textContent?.startsWith('1 needs you'), 2000), document.querySelector('[data-needs-chip]')?.textContent);
     ctx().nextAttention();
     check('⌘J jumps to the pane that needs you', await until(() => p.status() !== 'attention' && !document.querySelector('[data-needs-chip]'), 3000), p.status());
@@ -519,6 +521,29 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await until(() => ctx().terminals.all().length === 1, 5000);
     ctx().actions.current('focus-left');
     await sleep(300);
+
+    // Vipi on the status line: hisses at a failing command, eats a passing one; a celebration after a fix.
+    const vipiMoodNow = () => document.querySelector('[data-vipi]')?.getAttribute('data-vipi');
+    check('Vipi shows on the status line', await until(() => vipiMoodNow(), 3000), vipiMoodNow());
+    await run('false');
+    check('Vipi hisses at a failing command', await until(() => vipiMoodNow() === 'hiss', 2000), vipiMoodNow());
+    await api.smokeShot('vipi-hiss');
+    await sleep(2400);
+    await run('true');
+    check('Vipi eats a passing command', await until(() => vipiMoodNow() === 'eat', 2000), vipiMoodNow());
+    ctx().saveSettings({ vipi: { enabled: true, name: 'Vipi', celebrate: true, celebrateAfterSeconds: 0 } });
+    await sleep(300);
+    await run('rm -f /tmp/vtsmoke-fixed; test -f /tmp/vtsmoke-fixed');
+    await run('touch /tmp/vtsmoke-fixed');
+    await run('rm -f /tmp/vtsmoke-nothing; test -f /tmp/vtsmoke-fixed');
+    check('a command that passes after failing is celebrated', await until(() => document.querySelector('[data-celebrate] .celebrate-title')?.textContent === 'Green after 2 tries', 3000), { shown: document.querySelector('[data-celebrate]')?.textContent, recent: ctx().getActivity().slice(0, 4).map((a) => [a.text, a.exit, Math.round((a.end - a.start) / 100) / 10]) });
+    await sleep(1300);
+    await api.smokeShot('celebrate');
+    await run('vt pet off');
+    check('vt pet off hides Vipi', await until(() => !document.querySelector('[data-vipi]'), 3000));
+    await run('vt pet on');
+    await until(() => document.querySelector('[data-vipi]'), 3000);
+    ctx().saveSettings({ vipi: { enabled: true, name: 'Vipi', celebrate: true, celebrateAfterSeconds: 60 } });
 
     // The browser panel, against a local site whose sign-in ends on the dashboard.
     const port = await api.smokeServer();
