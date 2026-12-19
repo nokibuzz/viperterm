@@ -62,6 +62,7 @@ viperterm guide                           what ViperTerm needs to work fully
 viperterm notify <text>                   desktop notification
 viperterm quiz [java|spring|react|ts|devops|sql|design|git]   interview-style quiz
 viperterm snow | matrix | snake | sprint  for fun
+viperterm pet [on|off|name <name>]        Vipi, the viper on the status line (vt pet party, vt feed)
 (vt is a short name, unless you already have a vt command)"
     return 0
   fi
@@ -115,6 +116,7 @@ viperterm guide                           what ViperTerm needs to work fully
 viperterm notify <text>                   desktop notification
 viperterm quiz [java|spring|react|ts|devops|sql|design|git]   interview-style quiz
 viperterm snow | matrix | snake | sprint  for fun
+viperterm pet [on|off|name <name>]        Vipi, the viper on the status line (vt pet party, vt feed)
 (vt is a short name, unless you already have a vt command)"
     return 0
   fi

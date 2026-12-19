@@ -129,6 +129,7 @@ vt ext https://example.com             # open a page in your default browser (no
 vt notify "migration done"             # desktop notification
 vt quiz spring                         # interview-style quiz (java, spring, react, ts, devops, sql, design, git)
 vt snow | vt matrix | vt snake | vt sprint
+vt pet [on|off] · vt pet name Mamba    # Vipi, the viper on the status line (vt feed, vt pet party)
 ```
 
 `vt` works by printing an escape sequence that carries a secret only this shell knows. If a file you `cat`
@@ -466,6 +467,15 @@ commands; the closest-command hint needs bash 4 or newer.
 - `/snake`: the viper mini game. Use the arrows or WASD; your best score is kept.
 - `/sprint`: type a real-world command as fast as you can.
 - `/snow` and `/matrix`: snow or green rain over the window. The terminal keeps working underneath.
+- **Vipi**: the ViperTerm viper as a small emblem in the middle of the status line. It breathes when nothing
+  happens and dims after two minutes, a green ring circles it while a command or an agent works, it flashes
+  green on a passing command and shakes red on a failing one, and a deploy that passes gives it a new skin.
+  When an agent needs you its eyes burn red: click it to go there. `vt pet off` puts it away; `vt pet name
+  Mamba` renames it.
+- **Celebrations**: when a command that failed passes and the passing run took at least a minute (tests,
+  a build, a deploy), the viper strikes across the window with *Green after 3 tries*. In another app you get a
+  notification instead. `vt pet celebrate` turns it off; `vt pet party` shows it now. With *reduce motion* on,
+  the viper and the message show without motion.
 
 Themes: *graphite* (the default: clean gray, only a faint viper in the corner), *viper* (green and red, faint
 scales), *daylight* and *matrix*. Switch in the palette (*Theme: …*). You can turn the background art off
@@ -498,6 +508,7 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   "devInbox": { "enabled": true, "command": "dev-inbox", "demo": false },
   "focus": { "minutes": 50, "breakMinutes": 10, "music": true, "volume": 40, "holdNotifications": true, "hidePanel": false, "devInbox": true },
   "browser": { "app": "Google Chrome", "external": [], "entraSso": true, "integratedAuth": [] },
+  "vipi": { "enabled": true, "name": "Vipi", "celebrate": true, "celebrateAfterSeconds": 60 },
   "environments": { "list": [], "components": [], "links": [] }
 }
 ```
@@ -535,6 +546,7 @@ focus music file (pick it in ◎ Focus).
   - a stand-in agent detected as *working* and stopped with Ctrl+C (exit 130);
   - splits, a bell badge in a background pane, the *needs you* counter and ⌘J;
   - reopening a closed pane (⇧⌘T), zooming it to the full tab, going back to the pane before, and ⌘P;
+  - Vipi hissing at a failing command and eating a passing one, a celebration after a fix, and `vt pet off`;
   - copying the last command's output, and Shift+Enter and Enter as real key presses (only a line feed, only a carriage return);
   - `vt ext` opening the default browser (recorded, not opened, during the run);
   - a dropped folder typed as an escaped path, and an unknown Dev Inbox event not counting as connected;
