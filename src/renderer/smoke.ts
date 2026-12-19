@@ -536,7 +536,7 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await run('rm -f /tmp/vtsmoke-fixed; test -f /tmp/vtsmoke-fixed');
     await run('touch /tmp/vtsmoke-fixed');
     await run('rm -f /tmp/vtsmoke-nothing; test -f /tmp/vtsmoke-fixed');
-    check('a command that passes after failing is celebrated', await until(() => document.querySelector('[data-celebrate] .celebrate-title')?.textContent === 'Green after 2 tries', 3000), document.querySelector('[data-celebrate]')?.textContent);
+    check('a command that passes after failing is celebrated', await until(() => document.querySelector('[data-celebrate] .celebrate-title')?.textContent === 'Green after 2 tries', 3000), { shown: document.querySelector('[data-celebrate]')?.textContent, recent: ctx().getActivity().slice(0, 4).map((a) => [a.text, a.exit, Math.round((a.end - a.start) / 100) / 10]) });
     await sleep(1300);
     await api.smokeShot('celebrate');
     await run('vt pet off');

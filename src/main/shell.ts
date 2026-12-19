@@ -88,9 +88,16 @@ __vt_prompt_start() {
   __vt_at_prompt=1
   return $ec
 }
+__vt_hist_num() {
+  local h
+  h=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null)
+  h="\${h#"\${h%%[![:space:]]*}"}"
+  printf '%s' "\${h%%[!0-9]*}"
+}
 __vt_prompt_end() {
   printf '\\e]7;file://%s%s\\a' "$HOSTNAME" "$PWD"
   printf '\\e]133;A\\a'
+  __vt_hist=$(__vt_hist_num)
   __vt_at_prompt=""
 }
 __vt_preexec() {
@@ -99,7 +106,17 @@ __vt_preexec() {
   [ -n "$__vt_running" ] && return
   case "$BASH_COMMAND" in __vt_prompt_start*|__vt_prompt_end*) return ;; esac
   __vt_running=1
-  printf '\\e]7701;cmd;%s\\a' "$(printf '%s' "\${BASH_COMMAND:0:2000}" | base64 | tr -d '\\n')"
+  # The whole line from history ("make; ./run"); BASH_COMMAND only has its first command. A line that did not
+  # go into history (HISTCONTROL=ignorespace) keeps BASH_COMMAND.
+  local __vt_cmd="$BASH_COMMAND" __vt_h
+  __vt_h=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null)
+  __vt_h="\${__vt_h#"\${__vt_h%%[![:space:]]*}"}"
+  if [ -n "$__vt_h" ] && [ "\${__vt_h%%[!0-9]*}" != "$__vt_hist" ]; then
+    __vt_h="\${__vt_h#"\${__vt_h%%[!0-9]*}"}"
+    __vt_h="\${__vt_h#\\*}"
+    __vt_cmd="\${__vt_h#"\${__vt_h%%[![:space:]]*}"}"
+  fi
+  printf '\\e]7701;cmd;%s\\a' "$(printf '%s' "\${__vt_cmd:0:2000}" | base64 | tr -d '\\n')"
   printf '\\e]133;C\\a'
 }
 trap '__vt_preexec' DEBUG
