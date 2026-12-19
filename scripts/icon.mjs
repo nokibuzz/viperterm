@@ -20,6 +20,7 @@ const render = (svg, size) => new Resvg(svg, { fitTo: { mode: 'width', value: si
 
 writeFileSync('build/icon.png', render(full, 1024));
 writeFileSync('docs/icon.png', render(full, 512));
+writeFileSync('src/renderer/assets/eye.png', render(full, 384)); // the trailer's opening shot
 const dir = 'build/icon.iconset';
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir);
@@ -30,4 +31,4 @@ for (const [name, size, small] of [
 ]) writeFileSync(`${dir}/${name}`, render(small ? zoomed : full, size));
 execFileSync('iconutil', ['-c', 'icns', dir, '-o', 'build/icon.icns']);
 rmSync(dir, { recursive: true, force: true });
-console.log('icon: build/icon.png, build/icon.icns, docs/icon.png');
+console.log('icon: build/icon.png, build/icon.icns, docs/icon.png, src/renderer/assets/eye.png');

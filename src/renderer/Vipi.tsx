@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { SKINS, vipiBubble, type Celebration, type VipiMood, type VipiState } from '../shared/vipi.js';
-import snakeLogo from './assets/snake.png';
+import snakeLogo from './assets/viper.png';
 
 const SKIN_CLASS = ['emerald', 'jungle', 'ruby', 'obsidian', 'mint', 'ember'];
 
