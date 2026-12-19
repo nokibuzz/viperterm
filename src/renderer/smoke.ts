@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { QUESTIONS, type TopicId } from '../shared/quiz.js';
-import snakeLogo from './assets/snake.png';
+import eyeIcon from './assets/eye.png';
+import viperArt from './assets/viper.png';
 import { skillInstallCommand } from '../shared/tabs.js';
 import { applyProfile, parseProfile } from '../shared/profiles.js';
 import type { MenuAction, Settings } from '../shared/types.js';
@@ -133,9 +134,10 @@ async function runGifDemo(ctx: () => SmokeCtx): Promise<void> {
 
 /**
  * VIPERTERM_DEMO=promo: frames for the portfolio trailer (promo-00001.png …, times in result.json). The app
- * plays the trailer itself: a title card fades in, the window zooms in, then vt snow, vt matrix, vt quiz,
- * the Matrix and Viper themes, an agent that needs you, the Inbox and Go to anything, and an end card.
- * Run it with the same throwaway HOME as the gif demo.
+ * plays the trailer itself: the viper's eye opens out of the dark, the viper strikes with the title, the window
+ * zooms in, an agent works and then needs you (Vipi's eyes burn), a failing test passes (the celebration),
+ * the Inbox, Go to anything, a quick montage of vt matrix, vt snow and vt quiz, and an end card.
+ * Run it with a throwaway HOME (see README → Development), --force-device-scale-factor=1 for more frames.
  */
 async function runPromoDemo(ctx: () => SmokeCtx): Promise<void> {
   const t0 = Date.now();
@@ -143,66 +145,96 @@ async function runPromoDemo(ctx: () => SmokeCtx): Promise<void> {
   if (!first || !(await until(() => first.prompts.length > 0, 20000))) return api.smokeResult({ ok: false, demo: true });
   clickButton('Not now');
   const write = (p: TermPane, text: string) => api.ptyWrite(p.id, text);
-  write(first, 'mkdir -p ~/src && cd ~/src && rm -rf payments-api && git init -q -b main payments-api && cd payments-api && touch README.md && git add . && git -c user.name=Demo -c user.email=demo@example.com commit -qm "Add refund endpoint" && git switch -qc feat/refund-idempotency && touch RefundService.java RefundServiceTest.java && clear\r');
+  write(first, 'mkdir -p ~/src && cd ~/src && rm -rf payments-api && git init -q -b main payments-api && cd payments-api && touch README.md && git add . && git -c user.name=Demo -c user.email=demo@example.com commit -qm "Add refund endpoint" && git switch -qc feat/refund-idempotency && touch RefundService.java RefundServiceTest.java && cp ~/bin/mvnw-demo ./mvnw && rm -f ~/.mvnw-ran\r');
   await until(() => first.git.branch === 'feat/refund-idempotency', 8000);
+  // The status line shows the last command: make it a plain one, then clear the screen with Ctrl+L.
+  write(first, 'git status -s\r');
+  await sleep(800);
+  write(first, '\x0c');
 
-  // The stage: a dark backdrop, the app as a window inside it, a title card and a caption.
   const style = document.createElement('style');
   style.textContent = `
-    html, body { background: radial-gradient(120% 90% at 50% 40%, #12301d 0%, #07110b 55%, #030604 100%) !important; }
-    #root { transform-origin: 50% 50%; transition: transform 1.6s cubic-bezier(.2,.7,.1,1), opacity 1s ease, filter 1s ease, border-radius 1.6s ease;
-            border-radius: 18px; overflow: hidden; box-shadow: 0 30px 90px rgba(0,0,0,.65), 0 0 0 1px rgba(120,220,150,.18); }
-    #root.promo-small { transform: scale(.62); }
-    #root.promo-hidden { opacity: 0; }
-    #root.promo-full { border-radius: 0; box-shadow: none; }
-    #root.promo-dim { filter: blur(6px) brightness(.35); transform: scale(.94); }
-    .promo-card { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-                  z-index: 99999; pointer-events: none; opacity: 0; transition: opacity 1.1s ease, transform 1.4s ease; transform: scale(.96);
-                  font-family: -apple-system, 'SF Pro Display', system-ui, sans-serif; color: #e9f5ec; text-align: center; }
-    .promo-card.on { opacity: 1; transform: scale(1); }
-    .promo-card img { width: 132px; height: 132px; filter: drop-shadow(0 0 28px rgba(80,220,120,.55)); }
-    .promo-card h1 { margin: 0; font-size: 76px; font-weight: 800; letter-spacing: -1.5px;
-                     background: linear-gradient(90deg, #7dffa4, #2fd46b 45%, #e0464f); -webkit-background-clip: text; color: transparent; }
-    .promo-card p { margin: 0; font-size: 25px; color: #b9d6c1; }
-    .promo-card .small { font-size: 19px; color: #7fa68a; letter-spacing: .3px; }
-    .promo-card .url { margin-top: 10px; font: 600 22px 'SF Mono', Menlo, monospace; color: #7dffa4; padding: 9px 18px;
-                       border: 1px solid rgba(125,255,164,.35); border-radius: 12px; background: rgba(10,30,16,.7); }
-    .promo-cap { position: fixed; left: 50%; bottom: 46px; transform: translate(-50%, 14px); z-index: 99998; pointer-events: none; opacity: 0;
-                 transition: opacity .6s ease, transform .6s ease; padding: 13px 24px; border-radius: 14px; white-space: nowrap;
-                 font: 600 24px -apple-system, system-ui, sans-serif; color: #eafff0; background: rgba(6,20,11,.86);
-                 border: 1px solid rgba(125,255,164,.35); box-shadow: 0 12px 40px rgba(0,0,0,.5); }
-    .promo-cap.on { opacity: 1; transform: translate(-50%, 0); }
-    .promo-cap kbd, .promo-cap code { font: 600 21px 'SF Mono', Menlo, monospace; color: #7dffa4; }
+    html, body { background: #000 !important; }
+    #root { transform-origin: 50% 50%; transition: transform 1.5s cubic-bezier(.2,.75,.1,1), opacity .9s ease, filter 1s ease, border-radius 1.5s ease;
+            border-radius: 18px; overflow: hidden; box-shadow: 0 40px 120px rgba(0,0,0,.8), 0 0 0 1px rgba(120,220,150,.22), 0 0 80px rgba(61,220,132,.18); }
+    #root.p-small { transform: scale(.6) rotateX(8deg); }
+    #root.p-hidden { opacity: 0; }
+    #root.p-full { border-radius: 0; box-shadow: none; }
+    #root.p-dim { filter: blur(8px) brightness(.25); transform: scale(.92); }
+    .p-stage { position: fixed; inset: 0; z-index: 99990; pointer-events: none; display: grid; place-items: center;
+               font-family: -apple-system, 'SF Pro Display', system-ui, sans-serif; color: #e9f5ec; }
+    .p-bg { position: fixed; inset: 0; z-index: -1; background: radial-gradient(90% 70% at 50% 45%, #0f2a18 0%, #050c07 55%, #000 100%); opacity: 0; transition: opacity 1.2s; }
+    .p-bg.on { opacity: 1; }
+    .p-eye { position: absolute; width: 360px; height: 360px; opacity: 0; transform: scale(.7); filter: brightness(.2) blur(6px);
+             transition: opacity 1.4s ease, transform 2.2s cubic-bezier(.2,.7,.1,1), filter 1.6s ease; }
+    .p-eye.on { opacity: 1; transform: scale(1); filter: brightness(1) blur(0) drop-shadow(0 0 60px #e0222f88); }
+    .p-eye.away { opacity: 0; transform: scale(3.2); filter: blur(10px) brightness(1.4); transition: opacity .7s ease, transform .8s cubic-bezier(.6,0,.8,.4), filter .8s; }
+    .p-eye img { width: 100%; height: 100%; }
+    .p-cursor { position: absolute; left: 50.2%; top: 31.5%; width: 4.4%; height: 36%; transform: translateX(-50%) rotate(0deg); border-radius: 4px;
+                background: #3dff7a; box-shadow: 0 0 22px #3dff7a, 0 0 50px #3dff7a99; opacity: 0; }
+    .p-eye.on .p-cursor { animation: p-blink 1s steps(1) .9s infinite; }
+    @keyframes p-blink { 0% { opacity: .85; } 50% { opacity: 0; } }
+    .p-viper { position: absolute; width: 420px; height: 420px; opacity: 0; }
+    .p-viper.strike { animation: p-strike 2.6s cubic-bezier(.2,.9,.25,1) forwards; }
+    @keyframes p-strike { 0% { opacity: 0; transform: translateY(300px) scale(.2); filter: blur(12px); }
+      14% { opacity: 1; transform: translateY(-24px) scale(1.15); filter: blur(0) drop-shadow(0 0 50px #3ddc84cc); }
+      24% { transform: translateY(0) scale(1); filter: drop-shadow(0 0 40px #3ddc84aa); }
+      100% { opacity: 1; transform: translateY(-40px) scale(.62); filter: drop-shadow(0 0 30px #3ddc8488); } }
+    .p-wave { position: absolute; width: 40px; height: 40px; border-radius: 50%; border: 3px solid #7dffa4; box-shadow: 0 0 30px #3ddc84; opacity: 0; }
+    .p-wave.go { animation: p-wave 1.3s cubic-bezier(.1,.6,.3,1) forwards; }
+    .p-wave.red { border-color: #ff4a55; box-shadow: 0 0 30px #e0222f; }
+    @keyframes p-wave { 0% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(34); } }
+    .p-title { position: absolute; top: 58%; text-align: center; opacity: 0; transform: translateY(16px); transition: opacity .9s ease, transform .9s ease; }
+    .p-title.on { opacity: 1; transform: none; }
+    .p-title h1 { margin: 0; font-size: 92px; font-weight: 850; letter-spacing: -2px; line-height: 1;
+                  background: linear-gradient(90deg, #a8ffc4, #2fd46b 45%, #ff4a55); -webkit-background-clip: text; color: transparent;
+                  filter: drop-shadow(0 6px 30px #3ddc8455); }
+    .p-title p { margin: 14px 0 0; font-size: 26px; color: #c3dccb; font-weight: 500; }
+    .p-title .url { display: inline-block; margin-top: 18px; font: 600 22px 'SF Mono', Menlo, monospace; color: #7dffa4; padding: 9px 18px;
+                    border: 1px solid rgba(125,255,164,.4); border-radius: 12px; background: rgba(6,20,11,.8); }
+    .p-title .small { font-size: 18px; color: #7fa68a; margin-top: 10px; }
+    .p-cap { position: fixed; left: 50%; bottom: 52px; z-index: 99998; pointer-events: none; opacity: 0; transform: translate(-50%, 16px) scale(.98);
+             transition: opacity .45s ease, transform .45s cubic-bezier(.2,.8,.2,1); padding: 14px 28px; border-radius: 16px; white-space: nowrap;
+             font: 700 27px -apple-system, system-ui, sans-serif; letter-spacing: -.2px; color: #f1fff5; background: rgba(4,14,8,.9);
+             border: 1px solid rgba(125,255,164,.45); box-shadow: 0 14px 50px rgba(0,0,0,.6), 0 0 30px rgba(61,220,132,.18); }
+    .p-cap.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    .p-cap.red { border-color: rgba(255,90,95,.6); box-shadow: 0 14px 50px rgba(0,0,0,.6), 0 0 30px rgba(224,34,47,.3); }
+    .p-cap kbd, .p-cap code { font: 700 24px 'SF Mono', Menlo, monospace; color: #7dffa4; }
+    .p-cap.red b { color: #ff6a70; }
   `;
   document.head.appendChild(style);
   const root = document.getElementById('root')!;
-  root.classList.add('promo-small', 'promo-hidden');
-  const card = document.createElement('div');
-  card.className = 'promo-card';
-  card.innerHTML = `<img src="${snakeLogo}" alt=""><h1>ViperTerm</h1><p>The Mac terminal for developers who work with coding agents</p>`;
-  document.body.appendChild(card);
+  root.classList.add('p-small', 'p-hidden');
+  const stage = document.createElement('div');
+  stage.className = 'p-stage';
+  stage.innerHTML = `<div class="p-bg"></div><div class="p-eye"><img src="${eyeIcon}" alt=""><i class="p-cursor"></i></div>
+    <div class="p-wave"></div><div class="p-wave red"></div><img class="p-viper" src="${viperArt}" alt="">
+    <div class="p-title"><h1>ViperTerm</h1><p>The terminal that knows which agent needs you</p></div>`;
+  document.body.appendChild(stage);
+  const $ = (sel: string) => stage.querySelector(sel) as HTMLElement;
   const cap = document.createElement('div');
-  cap.className = 'promo-cap';
+  cap.className = 'p-cap';
   document.body.appendChild(cap);
-  const caption = async (html?: string) => {
+  const caption = async (html?: string, red = false) => {
     cap.classList.remove('on');
     if (!html) return;
-    await sleep(350);
+    await sleep(300);
     cap.innerHTML = html;
+    cap.classList.toggle('red', red);
     cap.classList.add('on');
   };
-  const typeSlow = async (p: TermPane, text: string, ms = 85) => {
+  const typeSlow = async (p: TermPane, text: string, ms = 60) => {
     for (const ch of text) {
       write(p, ch);
       await sleep(ms);
     }
   };
-  const run = async (p: TermPane, text: string) => {
-    await typeSlow(p, text);
-    await sleep(250);
+  const run = async (p: TermPane, text: string, ms = 60) => {
+    await typeSlow(p, text, ms);
+    await sleep(200);
     write(p, '\r');
   };
-  await sleep(1500);
+  await sleep(1200);
 
   const frames: { file: string; t: number }[] = [];
   let recording = true;
@@ -212,98 +244,128 @@ async function runPromoDemo(ctx: () => SmokeCtx): Promise<void> {
       const t = Date.now();
       await api.smokeShot(file);
       frames.push({ file: `${file}.png`, t });
-      await sleep(30);
+      await sleep(25);
     }
   })();
 
-  // 1. Title card fades in, then the app fades in as a window and zooms to full size.
-  await sleep(500);
-  card.classList.add('on');
-  await sleep(2600);
-  card.classList.remove('on');
-  await sleep(500);
-  root.classList.remove('promo-hidden');
-  await sleep(1300);
-  root.classList.remove('promo-small');
-  root.classList.add('promo-full');
+  // 1. The eye opens out of the dark; its pupil is a blinking cursor.
+  await sleep(400);
+  $('.p-bg').classList.add('on');
+  $('.p-eye').classList.add('on');
+  await sleep(2700);
+  // 2. The eye rushes at you, the viper strikes, the title.
+  $('.p-eye').classList.replace('on', 'away');
+  await sleep(350);
+  $('.p-viper').classList.add('strike');
+  await sleep(320);
+  $('.p-wave').classList.add('go');
+  setTimeout(() => $('.p-wave.red').classList.add('go'), 220);
+  await sleep(900);
+  $('.p-title').classList.add('on');
+  await sleep(2300);
+  // 3. Into the app.
+  $('.p-title').classList.remove('on');
+  $('.p-viper').style.transition = 'opacity .8s';
+  $('.p-viper').style.opacity = '0';
+  $('.p-viper').classList.remove('strike');
+  root.classList.remove('p-hidden');
+  await sleep(1000);
+  $('.p-bg').classList.remove('on');
+  root.classList.remove('p-small');
+  root.classList.add('p-full');
   await sleep(1500);
   first.focus();
 
-  // 2. vt snow, 3. vt matrix.
-  await caption('Fun built in: <code>vt snow</code>');
-  await run(first, 'vt snow');
-  await sleep(3200);
-  ctx().setFx({});
-  await caption('<code>vt matrix</code>');
-  await run(first, 'clear; vt matrix');
-  await sleep(3200);
-  ctx().setFx({});
-
-  // 4. vt quiz: interview practice, a right answer.
-  await caption('Interview practice between builds: <code>vt quiz</code>');
-  await run(first, 'clear; vt quiz');
-  await until(() => document.querySelector('[data-quiz="topics"]'), 3000);
-  await sleep(1400);
-  [...document.querySelectorAll('[data-quiz="topics"] button')].find((b) => /Spring/.test(b.textContent ?? ''))?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  await until(() => document.querySelector('.quiz-q'), 3000);
-  await sleep(2000);
-  const qText = document.querySelector('.quiz-q')?.textContent ?? '';
-  const right = QUESTIONS.find((x) => x.q === qText)?.options[0];
-  [...document.querySelectorAll('.quiz-options button')].find((b) => right && (b.textContent ?? '').includes(right))?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  await sleep(2400);
-  ctx().setGame(undefined);
-
-  // 5. The Matrix theme, 6. the Viper theme with its background art.
-  await caption('Themes: Matrix…');
-  ctx().saveSettings({ theme: 'matrix' });
-  await sleep(300);
-  first.focus();
-  await run(first, 'clear; git log --oneline -3; ls');
-  await sleep(2600);
-  await caption('…or the Viper');
-  ctx().saveSettings({ theme: 'viper', backgroundArt: true });
-  await sleep(2400);
-
-  // 7. An agent in a split: the tab says what it works on, then turns red when it needs you.
-  await caption('Every tab shows what your agent is doing');
-  write(first, 'clear\r');
+  // 4. An agent works in a split; Vipi's ring turns.
+  await caption('Your coding agent works in a split…');
   ctx().actions.current('split-right');
   const second = await until(() => ctx().terminals.all()[1]?.prompts.length && ctx().terminals.all()[1], 15000);
   if (second) {
-    await sleep(400);
-    await run(second, 'claude');
+    await run(second, 'claude', 70);
     await until(() => second.agent === 'Claude Code', 8000);
-    await sleep(2200);
+    await sleep(1400);
     ctx().actions.current('focus-left');
-    await caption('…and turns red when it needs you');
+    // 5. It needs you: the tab turns red and Vipi's eyes burn.
     await until(() => second.status() === 'attention', 9000);
-    await sleep(2000);
-    await caption('<kbd>⌘J</kbd> jumps right to it');
+    await caption('…and the second it <b>needs you</b>, the viper\u2019s eyes burn', true);
+    await sleep(700);
+    // Close in on Vipi at the bottom of the window.
+    const vr = (document.querySelector('[data-vipi]') as HTMLElement | null)?.getBoundingClientRect();
+    if (vr) {
+      const vx = vr.left + vr.width / 2;
+      const vy = vr.top + vr.height / 2;
+      root.style.transformOrigin = `${vx}px ${vy}px`;
+      root.style.transform = `translate(${innerWidth / 2 - vx}px, ${innerHeight * 0.58 - vy}px) scale(4.4)`;
+    }
+    await sleep(2900);
+    root.style.transform = '';
+    await sleep(1300);
+    root.style.transformOrigin = '';
+    await caption('One click on Vipi takes you there');
     await sleep(900);
-    ctx().nextAttention();
-    await sleep(1800);
+    (document.querySelector('[data-vipi]') as HTMLElement | null)?.click();
+    await sleep(1500);
+    write(second, 'y');
+    await sleep(500);
+    ctx().actions.current('focus-left');
   }
 
-  // 8. The Inbox: merge requests, Jira and alerts next to the shell (synthetic demo cards).
+  // 6. A failing test, then the fix passes: the viper strikes.
+  first.focus();
+  await caption('Tests fail…', true);
+  await run(first, './mvnw test', 45);
+  await until(() => first.last?.text?.includes('mvnw') && first.last.exit === 1, 8000);
+  await sleep(1200);
+  await caption('…you fix it…');
+  await run(first, './mvnw test', 45);
+  await until(() => document.querySelector('[data-celebrate]'), 8000);
+  await caption();
+  await sleep(3300);
+
+  // 7. The Inbox, 8. Go to anything.
   await caption('Merge requests, Jira and alerts in one Inbox');
   ctx().setSide('inbox');
   await until(() => ctx().inboxRef.current.cards.size > 0, 15000);
-  await sleep(3000);
-  ctx().setSide(undefined);
-
-  // 9. Go to anything.
-  await caption('<kbd>⌘P</kbd> go to any pane, agent or card');
-  ctx().setPalette('goto');
   await sleep(2600);
+  ctx().setSide(undefined);
+  await caption('<kbd>⌘P</kbd> any pane, agent or card');
+  ctx().setPalette('goto');
+  await sleep(2100);
   ctx().setPalette(undefined);
+
+  // 9. A quick montage: vt matrix with the Matrix theme, vt snow, vt quiz.
+  await caption('And between builds: <code>vt matrix</code>');
+  ctx().saveSettings({ theme: 'matrix' });
+  ctx().setFx({ matrix: true });
+  await sleep(3000);
+  ctx().setFx({ snow: true });
+  ctx().saveSettings({ theme: 'graphite' });
+  await caption('<code>vt snow</code>');
+  await sleep(1900);
+  ctx().setFx({});
+  await caption('<code>vt quiz</code> · interview practice');
+  ctx().openQuiz('spring');
+  await until(() => document.querySelector('.quiz-q'), 3000);
+  await sleep(1100);
+  const qText = document.querySelector('.quiz-q')?.textContent ?? '';
+  const right = QUESTIONS.find((x) => x.q === qText)?.options[0];
+  [...document.querySelectorAll('.quiz-options button')].find((b) => right && (b.textContent ?? '').includes(right))?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await sleep(1700);
+  ctx().setGame(undefined);
   await caption();
 
-  // 10. End card.
-  root.classList.add('promo-dim');
-  card.innerHTML = `<img src="${snakeLogo}" alt=""><h1>ViperTerm</h1><p>Agents, inbox and shell in one window</p><p class="small">Free · macOS · Apple Silicon and Intel</p><div class="url">github.com/nokibuzz/viperterm</div>`;
-  await sleep(300);
-  card.classList.add('on');
-  await sleep(3800);
+  // 10. End card: the eye, the title, the download.
+  root.classList.add('p-dim');
+  $('.p-eye').className = 'p-eye';
+  $('.p-eye').style.top = '17%';
+  $('.p-eye').style.width = $('.p-eye').style.height = '230px';
+  $('.p-title').innerHTML = '<h1>ViperTerm 0.8</h1><p>Agents, inbox and shell in one window</p><p class="small">Free · macOS · Apple Silicon and Intel</p><div class="url">github.com/nokibuzz/viperterm</div>';
+  $('.p-title').style.top = '48%';
+  await sleep(100);
+  $('.p-eye').classList.add('on');
+  await sleep(400);
+  $('.p-title').classList.add('on');
+  await sleep(4200);
   recording = false;
   await recorder;
   api.smokeResult({ ok: true, demo: true, gif: frames, passed: 0, total: 0, seconds: Math.round((Date.now() - t0) / 1000), checks: [] });
@@ -707,7 +769,7 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await sleep(600);
     check('graphite is the default theme, plain gray with no scale pattern', document.documentElement.dataset.theme === 'graphite' && getComputedStyle(document.documentElement).getPropertyValue('--scales').trim() === 'none', document.documentElement.dataset.theme);
     await api.smokeShot('graphite');
-    ctx().saveSettings({ theme: 'viper' });
+    ctx().saveSettings({ theme: 'graphite' });
     await sleep(700);
     await api.smokeShot('viper');
     ctx().setSide('envs');

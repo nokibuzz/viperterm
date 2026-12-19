@@ -590,11 +590,12 @@ npm run dist       # universal DMG and zip in release/
 VIPERTERM_SMOKE=/tmp/vt npx electron .                    # scripted check of the real app
 VIPERTERM_DEMO=1 VIPERTERM_SMOKE=/tmp/vt npx electron .   # demo scene for screenshots
 VIPERTERM_DEMO=gif VIPERTERM_SMOKE=/tmp/vt npx electron . # frames for docs/demo.gif (see frames in result.json)
-VIPERTERM_DEMO=promo VIPERTERM_SMOKE=/tmp/vt npx electron . --force-device-scale-factor=1  # trailer frames (title card, zoom, vt snow/matrix/quiz, themes, agent, Inbox)
+VIPERTERM_DEMO=promo VIPERTERM_SMOKE=/tmp/vt npx electron . --force-device-scale-factor=1  # trailer frames (eye, strike, agent + Vipi, celebration, Inbox, ⌘P, vt fun)
 ```
 
-Run the demo with `HOME` set to a throwaway folder that has a plain `.zshrc` and a stand-in `claude`
-script, so no real name or host appears in the screenshots.
+Run the demo with `HOME` set to a throwaway folder that has a plain `.zshrc`, a stand-in `claude` script and,
+for the trailer, `~/bin/mvnw-demo` (a stand-in test run that fails once, then passes) and `"vipi":
+{"celebrateAfterSeconds": 0}` in its settings, so no real name or host appears in the screenshots.
 
 Stack: Electron 45, xterm.js 6 (WebGL), node-pty 1.1, React 19, Vite 8.
 
