@@ -3,6 +3,8 @@ import type { ThemeName } from '../shared/types.js';
 
 export interface Theme {
   terminal: ITheme;
+  /** Let xterm lift low-contrast text even when a program supplies its own RGB colors. */
+  minimumContrastRatio?: number;
   ui: Record<string, string>;
   /** Color of the faint scale pattern behind everything. */
   scale: string;
@@ -39,6 +41,37 @@ export const THEMES: Record<ThemeName, Theme> = {
       overviewRulerBorder: '#2c2c2c',
     },
     ui: { '--bg': '#232323', '--chrome': '#1b1b1b', '--panel': '#262626', '--raised': '#2f2f2f', '--border': '#383838', '--text': '#e3e3e3', '--muted': '#8f8f8f', '--accent': '#3ddc84', '--accent-deep': '#1f9d58', '--accent-ink': '#04120a', '--eye': '#e6c46e', '--bad': '#e5605c', '--info': '#7ea8d8' },
+    scale: 'none',
+  },
+  /** Cool slate and soft white for long reads, with distinct diff, code and tool output colors. */
+  midnight: {
+    minimumContrastRatio: 4.5,
+    terminal: {
+      background: '#141923',
+      foreground: '#dce4f2',
+      cursor: '#7fe4d3',
+      cursorAccent: '#141923',
+      selectionBackground: '#354d70',
+      selectionForeground: '#f6f9ff',
+      black: '#252e40',
+      red: '#ff808f',
+      green: '#85d697',
+      yellow: '#efbd72',
+      blue: '#83b4ff',
+      magenta: '#c59aff',
+      cyan: '#60cddb',
+      white: '#c6cfdf',
+      brightBlack: '#8d9cb5',
+      brightRed: '#ffa99e',
+      brightGreen: '#a5efb4',
+      brightYellow: '#ffe09b',
+      brightBlue: '#acd3ff',
+      brightMagenta: '#e3baff',
+      brightCyan: '#92ebe6',
+      brightWhite: '#f6f9ff',
+      overviewRulerBorder: '#283448',
+    },
+    ui: { '--bg': '#141923', '--chrome': '#10141d', '--panel': '#192130', '--raised': '#253146', '--border': '#35435b', '--text': '#dce4f2', '--muted': '#a4b4cc', '--accent': '#7fe4d3', '--accent-deep': '#338f88', '--accent-ink': '#0e1b22', '--eye': '#efbd72', '--bad': '#ff808f', '--info': '#83b4ff' },
     scale: 'none',
   },
   viper: {
@@ -130,7 +163,8 @@ export const THEMES: Record<ThemeName, Theme> = {
 /** The terminal theme; with background art on, the terminal is see-through so the scales show behind it. */
 export function terminalTheme(name: ThemeName, art: boolean): ITheme {
   const t = THEMES[name].terminal;
-  return art ? { ...t, background: '#00000000' } : t;
+  // Retain the background RGB for contrast calculations under transparent panes.
+  return art ? { ...t, background: `${t.background}00` } : t;
 }
 
 const scales = (color: string, opacity: number) =>

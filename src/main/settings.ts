@@ -35,6 +35,7 @@ export function mergeSettings(base: Settings, patch: Partial<Settings>): Setting
   out.shellAssist = normalizeAssist({ ...base.shellAssist, ...(patch.shellAssist ?? {}) });
   out.browser = normalizeBrowser({ ...base.browser, ...(patch.browser ?? {}) });
   out.vipi = normalizeVipi({ ...base.vipi, ...(patch.vipi ?? {}) });
+  if (typeof out.devInbox.enabled !== 'boolean') out.devInbox.enabled = base.devInbox.enabled;
   if (typeof out.devInbox.demo !== 'boolean') delete out.devInbox.demo;
   // A common hand edit: "command" at the top level instead of inside "devInbox".
   const loose = (patch as { command?: unknown }).command;

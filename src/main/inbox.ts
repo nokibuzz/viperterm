@@ -61,6 +61,7 @@ export function candidateCommands(home = homedir()): string[] {
  */
 export class InboxProcess {
   private child?: ChildProcess;
+  private probes = new Set<ChildProcess>();
   private restartTimer?: NodeJS.Timeout;
   private backoff = 5000;
   private stopped = true;
@@ -74,6 +75,7 @@ export class InboxProcess {
    * values from a form never reach the shell. Answers the last JSON line, or an error.
    */
   run(args: string[], input?: unknown, timeoutMs = 15_000): Promise<{ ok: boolean; [k: string]: unknown }> {
+    if (!this.opts.enabled()) return Promise.resolve({ ok: false, error: 'Dev Inbox is disabled' });
     const command = this.command ?? this.resolve();
     if (!command) return Promise.resolve({ ok: false, error: 'Dev Inbox is not connected' });
     if (!args.every((a) => /^[\w.-]+$/.test(a))) return Promise.resolve({ ok: false, error: 'bad argument' });
@@ -106,6 +108,7 @@ export class InboxProcess {
 
   /** The command that runs Dev Inbox: the setting, or `dev-inbox` on the login PATH. */
   resolve(): string | undefined {
+    if (!this.opts.enabled()) return undefined;
     const configured = this.opts.command()?.trim();
     if (configured) return configured;
     const r = spawnSync('/bin/sh', ['-c', 'command -v dev-inbox'], { env: this.opts.env(), encoding: 'utf8', timeout: 3000 });
@@ -113,17 +116,23 @@ export class InboxProcess {
   }
 
   /** Runs `<command> version --json` in the login shell. */
-  probe(command: string): Promise<Probe> {
+  private probe(command: string): Promise<Probe> {
     return new Promise((resolve) => {
       const child = spawn(this.opts.shell(), ['-lc', `${command} version --json`], { env: this.opts.env(), stdio: ['ignore', 'pipe', 'pipe'] });
       let out = '';
       let err = '';
       child.stdout?.on('data', (c) => (out += c));
       child.stderr?.on('data', (c) => (err += c));
+      this.probes.add(child);
       const timer = setTimeout(() => child.kill('SIGKILL'), 10_000);
+      child.once('close', () => {
+        clearTimeout(timer);
+        this.probes.delete(child);
+      });
       child.on('error', () => resolve({ ok: false, detail: 'cannot run' }));
       child.on('exit', (code) => {
         clearTimeout(timer);
+        if (!this.probes.has(child)) return resolve({ ok: false, detail: 'cancelled' });
         const p = judgeVersion(code, out, err);
         resolve(p.ok ? p : { ...p, path: checkoutOf(command, this.opts.env()) });
       });
@@ -132,6 +141,7 @@ export class InboxProcess {
 
   /** Every Dev Inbox found on this Mac, each checked with `version --json`. */
   async find(): Promise<InboxCandidate[]> {
+    if (!this.opts.enabled()) return [];
     const list = candidateCommands(this.opts.env().HOME || homedir());
     const probes = await Promise.all(list.map((c) => this.probe(c)));
     return list.map((command, i) => ({ command, ok: probes[i].ok, version: probes[i].version, detail: probes[i].ok ? probes[i].detail : probes[i].path ? `${probes[i].detail} · ${probes[i].path}` : probes[i].detail })).filter((c) => c.detail !== 'not found');
@@ -171,6 +181,7 @@ export class InboxProcess {
     let errText = '';
     child.stdout?.setEncoding('utf8');
     child.stdout?.on('data', (chunk: string) => {
+      if (this.child !== child) return;
       rest += chunk;
       const lines = rest.split('\n');
       rest = lines.pop() ?? '';
@@ -202,6 +213,10 @@ export class InboxProcess {
 
   stop(): void {
     this.stopped = true;
+    this.command = undefined;
+    this.version = undefined;
+    for (const probe of this.probes) probe.kill('SIGTERM');
+    this.probes.clear();
     this.generation++;
     clearTimeout(this.restartTimer);
     const c = this.child;

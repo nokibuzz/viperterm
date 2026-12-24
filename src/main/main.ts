@@ -196,13 +196,13 @@ function registerIpc(): void {
 
   handle('settings:get', () => settings);
   handle('settings:save', (_e, patch: Partial<Settings>) => {
-    const devInboxBefore = JSON.stringify(settings.devInbox);
+    const previousInbox = settings.devInbox;
     settings = mergeSettings(settings, patch);
     if (patch.browser) signIn?.refresh();
     ownWrite = Date.now();
     writeSettings(settingsFile(), settings);
     broadcast('settings', settings);
-    if (JSON.stringify(settings.devInbox) !== devInboxBefore) inbox.restart();
+    syncInbox(previousInbox);
     return settings;
   });
 
@@ -225,6 +225,7 @@ function registerIpc(): void {
 
   // Team defaults for `dev-inbox wizard --profile`: hosts and boards only (profiles never carry tokens).
   handle('profile:inboxFile', (_e, p: { id: string; name: string; inbox: unknown }) => {
+    if (!settings.devInbox.enabled) throw new Error('Dev Inbox is disabled');
     const dir = join(dataDir(), 'profiles');
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const file = join(dir, `${String(p.id).replace(/[^\w.-]/g, '-')}.inbox.json`);
@@ -357,7 +358,10 @@ function registerIpc(): void {
   handle('inbox:command', () => inbox.command ?? inbox.resolve());
   handle('inbox:log', () => inboxLog);
   on('inbox:restart', () => {
+    if (!settings.devInbox.enabled) return;
+    const before = settings.devInbox;
     reloadSettingsFromDisk();
+    if (JSON.stringify(before) !== JSON.stringify(settings.devInbox)) return; // already restarted
     inboxLog.length = 0;
     inbox.restart();
   });
@@ -422,14 +426,11 @@ let ownWrite = 0;
 function reloadSettingsFromDisk(): void {
   const next = readSettings(settingsFile());
   if (JSON.stringify(next) === JSON.stringify(settings)) return;
-  const devInboxBefore = JSON.stringify(settings.devInbox);
+  const previousInbox = settings.devInbox;
   settings = next;
   signIn?.refresh();
   broadcast('settings', settings);
-  if (JSON.stringify(settings.devInbox) !== devInboxBefore) {
-    inboxLog.length = 0;
-    inbox.restart();
-  }
+  syncInbox(previousInbox);
 }
 
 function watchSettings(): void {
@@ -450,7 +451,7 @@ function watchSettings(): void {
  * After Setup (the wizard writes ~/.dev-inbox/config.json and secrets.env), the Inbox reloads by itself,
  * and the demo turns off: real cards replace the synthetic ones.
  */
-function watchDevInbox(): void {
+function watchDevInbox(): (() => void) | undefined {
   const home = env().DEV_INBOX_HOME || join(homedir(), '.dev-inbox');
   let timer: NodeJS.Timeout | undefined;
   const changed = () => {
@@ -468,11 +469,31 @@ function watchDevInbox(): void {
   };
   try {
     mkdirSync(home, { recursive: true, mode: 0o700 });
-    watch(home, (_ev, name) => {
+    const watcher = watch(home, (_ev, name) => {
       if (name === 'config.json' || name === 'secrets.env') changed();
     });
+    return () => {
+      watcher.close();
+      clearTimeout(timer);
+    };
   } catch {
     // no watcher: ↻ in the Inbox reloads
+  }
+}
+
+let stopWatchingInbox: (() => void) | undefined;
+
+/** Keep the menu, file watcher and event stream in sync on startup, palette changes and hand edits. */
+function syncInbox(previous?: Settings['devInbox']): void {
+  const { enabled } = settings.devInbox;
+  if (previous?.enabled !== enabled) {
+    Menu.setApplicationMenu(buildMenu({ newWindow: () => createWindow(), openSettings, inboxEnabled: enabled }));
+    stopWatchingInbox?.();
+    stopWatchingInbox = enabled && !SMOKE ? watchDevInbox() : undefined;
+  }
+  if (JSON.stringify(previous) !== JSON.stringify(settings.devInbox)) {
+    inboxLog.length = 0;
+    inbox.restart();
   }
 }
 
@@ -490,10 +511,8 @@ app.whenReady().then(async () => {
   appHistory = readJson<string[]>(historyFile()) ?? [];
   registerIpc();
   watchSettings();
-  if (!SMOKE) watchDevInbox();
-  Menu.setApplicationMenu(buildMenu({ newWindow: () => createWindow(), openSettings }));
+  syncInbox();
   createWindow();
-  inbox.start();
   app.on('activate', () => {
     if (windows.size === 0) {
       restoreNext = true;
@@ -509,6 +528,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   focusPlayer.stop();
+  stopWatchingInbox?.();
   inbox.stop();
   ptys.killAll();
 });

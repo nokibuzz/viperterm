@@ -16,7 +16,7 @@ interface Summary {
  * notifications (only urgent ones come through), and optionally Dev Inbox focus. At the end: a chime
  * and what arrived meanwhile.
  */
-export function FocusMode(props: { settings: FocusSettings; save: (f: Partial<FocusSettings>) => void; hidePanel: () => void; nowCards: { id: string; title: string }[]; focusPane: (id: string) => void }) {
+export function FocusMode(props: { inboxEnabled: boolean; settings: FocusSettings; save: (f: Partial<FocusSettings>) => void; hidePanel: () => void; nowCards: { id: string; title: string }[]; focusPane: (id: string) => void }) {
   const f = props.settings;
   const [run, setRun] = useState<FocusRun | undefined>(() => loadRun());
   const [open, setOpen] = useState(false);
@@ -30,6 +30,11 @@ export function FocusMode(props: { settings: FocusSettings; save: (f: Partial<Fo
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => api.onFocusMusic(setMusic), []);
+  useEffect(() => {
+    if (props.inboxEnabled) return;
+    nowAtStart.current.clear();
+    setSummary((s) => s?.newNow.length ? { ...s, newNow: [] } : s);
+  }, [props.inboxEnabled]);
   useEffect(() => {
     focusGate.changed = () => setHeld(focusGate.held.length);
     return () => {
@@ -62,7 +67,7 @@ export function FocusMode(props: { settings: FocusSettings; save: (f: Partial<Fo
     const newNow = props.nowCards.filter((c) => !nowAtStart.current.has(c.id)).map((c) => c.title);
     setSummary({ minutes: Math.round(((r.pausedAt ?? Date.now()) - r.startedAt) / 60_000), held: notes, newNow });
     api.focusMusic('stop');
-    if (f.devInbox) api.inboxFocus('off');
+    if (props.inboxEnabled && f.devInbox) api.inboxFocus('off');
     setRun(undefined);
     setOpen(true);
     if (!early) {
@@ -84,7 +89,7 @@ export function FocusMode(props: { settings: FocusSettings; save: (f: Partial<Fo
       chime();
       notify('Focus block done', `Break: ${f.breakMinutes} min. ${notes.length} notification${notes.length === 1 ? '' : 's'} held.`, undefined, true);
       api.focusMusic('pause');
-      if (f.devInbox) api.inboxFocus('off');
+      if (props.inboxEnabled && f.devInbox) api.inboxFocus('off');
       setRun(next);
       setOpen(true);
     } else {
@@ -105,7 +110,7 @@ export function FocusMode(props: { settings: FocusSettings; save: (f: Partial<Fo
     setNow(at);
     setRun(startRun(minutes, at, run?.done ?? 0));
     if (f.music && f.musicFile) api.focusMusic('play', { volume: f.volume });
-    if (f.devInbox) api.inboxFocus(minutes);
+    if (props.inboxEnabled && f.devInbox) api.inboxFocus(minutes);
     if (f.hidePanel) props.hidePanel();
     if (minutes !== f.minutes) props.save({ minutes });
     setOpen(false);
@@ -159,9 +164,11 @@ export function FocusMode(props: { settings: FocusSettings; save: (f: Partial<Fo
               <label className="check">
                 <input type="checkbox" checked={f.holdNotifications} onChange={(e) => props.save({ holdNotifications: e.target.checked })} /> Hold notifications that can wait
               </label>
-              <label className="check">
-                <input type="checkbox" checked={f.devInbox} onChange={(e) => props.save({ devInbox: e.target.checked })} /> Dev Inbox alerts: only "needs you now"
-              </label>
+              {props.inboxEnabled && (
+                <label className="check">
+                  <input type="checkbox" checked={f.devInbox} onChange={(e) => props.save({ devInbox: e.target.checked })} /> Dev Inbox alerts: only "needs you now"
+                </label>
+              )}
               <label className="check">
                 <input type="checkbox" checked={f.hidePanel} onChange={(e) => props.save({ hidePanel: e.target.checked })} /> Close the side panel
               </label>

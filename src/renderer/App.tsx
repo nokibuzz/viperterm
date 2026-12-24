@@ -13,7 +13,7 @@ import { api } from './api.js';
 import { FindBar } from './FindBar.js';
 import { FocusMode } from './FocusMode.js';
 import { Celebrate, Vipi } from './Vipi.js';
-import { afterCommand, vipiEvent, vipiMood, type Celebration, type VipiState } from '../shared/vipi.js';
+import { afterCommand, VIPI_QUIET_MS, vipiEvent, vipiMood, type Celebration, type VipiState } from '../shared/vipi.js';
 import { MatrixRain, Quiz, Snow, SnakeMini, TypeSprint } from './Fun.js';
 import { runSmoke } from './smoke.js';
 import { applyEvent, emptyInbox, needsYou, type InboxCard, type InboxSession, type InboxState } from './inbox.js';
@@ -43,9 +43,13 @@ const STATUS_TEXT: Record<PaneStatus, string> = { attention: 'needs you', 'your-
 export function App({ initialSettings }: { initialSettings: Settings }) {
   const [settings, setSettings] = useState(initialSettings);
   settingsRef.current = settings;
+  const inboxEnabled = settings.devInbox.enabled;
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeTab, setActiveTab] = useState(0);
-  const [side, setSide] = useState<SideView | undefined>(() => (localStorage.getItem('side') as SideView | null) ?? undefined);
+  const [side, setSide] = useState<SideView | undefined>(() => {
+    const saved = localStorage.getItem('side') as SideView | null;
+    return saved === 'inbox' && !inboxEnabled ? undefined : saved || undefined;
+  });
   const [sideWidth, setSideWidth] = useState(() => Number(localStorage.getItem('sideWidth')) || 400);
   const [palette, setPalette] = useState<'commands' | 'history' | 'agents' | 'goto'>();
   const [history, setHistory] = useState<string[]>([]);
@@ -74,7 +78,9 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   const [vipi, setVipi] = useState<VipiState>(() => {
     try {
       const v = JSON.parse(localStorage.getItem('vipi') ?? '{}') as Partial<VipiState>;
-      return { fed: Number(v.fed) || 0, skin: Number(v.skin) || 0 };
+      const clickedAt = Number(v.clickedAt);
+      const elapsed = Date.now() - clickedAt;
+      return { fed: Number(v.fed) || 0, skin: Number(v.skin) || 0, clickedAt: elapsed >= 0 && elapsed < VIPI_QUIET_MS ? clickedAt : undefined };
     } catch {
       return { fed: 0, skin: 0 };
     }
@@ -481,7 +487,10 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
 
   // ---- settings ----
   const saveSettings = useCallback((patch: Partial<Settings>) => void api.saveSettings(patch), []);
-  useEffect(() => api.onSettings((s) => setSettings(s)), []);
+  useEffect(() => api.onSettings((s) => {
+    setSettings(s);
+    if (!s.devInbox.enabled) setSide((v) => v === 'inbox' ? undefined : v);
+  }), []);
   useEffect(() => {
     applyUiTheme(settings.theme, settings.backgroundArt);
     for (const p of terminals.all()) p.applySettings(settings);
@@ -578,7 +587,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   }, [terminals, terminals.version]);
 
   useEffect(() => localStorage.setItem('side', side ?? ''), [side]);
-  useEffect(() => localStorage.setItem('vipi', JSON.stringify({ fed: vipi.fed, skin: vipi.skin })), [vipi.fed, vipi.skin]);
+  useEffect(() => localStorage.setItem('vipi', JSON.stringify({ fed: vipi.fed, skin: vipi.skin, clickedAt: vipi.clickedAt })), [vipi.fed, vipi.skin, vipi.clickedAt]);
 
   // Which agents you have, and whether the skill packs (Speedx) are installed yet.
   useEffect(() => {
@@ -607,26 +616,41 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
 
   // ---- Dev Inbox ----
   useEffect(() => {
-    void api.inboxStatus().then(setInboxStatus);
-    void api.inboxCommand().then(setInboxCommand);
-    void api.inboxLog().then((log) => setInbox(log.reduce(applyEvent, emptyInbox())));
+    if (!inboxEnabled) {
+      setInbox(emptyInbox());
+      setInboxStatus({ state: 'off' });
+      setInboxCommand(undefined);
+      return;
+    }
+    let active = true;
+    const refreshCommand = () => api.inboxCommand().then((cmd) => {
+      if (active) setInboxCommand(cmd);
+    });
+    void api.inboxStatus().then((status) => {
+      if (active) setInboxStatus(status);
+    });
+    void refreshCommand();
+    void api.inboxLog().then((log) => {
+      if (active) setInbox(log.reduce(applyEvent, emptyInbox()));
+    });
     const a = api.onInboxEvent((e) => setInbox((s) => applyEvent(s, e)));
     const b = api.onInboxStatus((s) => {
       setInboxStatus(s);
-      if (s.state === 'starting') setInbox(emptyInbox());
-      void api.inboxCommand().then(setInboxCommand);
+      if (s.state === 'starting' || s.state === 'off') setInbox(emptyInbox());
+      void refreshCommand();
     });
     return () => {
+      active = false;
       a();
       b();
     };
-  }, []);
+  }, [inboxEnabled]);
   useEffect(() => api.onBrowserState(setBrowser), []);
   useEffect(() => api.onFocusPane((id) => focusPane(id)), [focusPane]);
 
   const attentionCount = terminals.all().filter((p) => p.status() === 'attention').length;
   const yourTurnCount = terminals.all().filter((p) => p.status() === 'your-turn').length;
-  const nowCount = needsYou(inbox);
+  const nowCount = inboxEnabled ? needsYou(inbox) : 0;
   useEffect(() => api.setBadge(attentionCount + nowCount), [attentionCount, nowCount]);
 
   // ---- menu actions ----
@@ -688,7 +712,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       case 'history':
         return openHistory();
       case 'toggle-inbox':
-        return toggleSide('inbox');
+        if (inboxEnabled) toggleSide('inbox');
+        return;
       case 'toggle-browser':
         return toggleSide('browser');
       case 'toggle-activity':
@@ -745,14 +770,14 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     { id: 'new-tab', label: 'New tab', hint: '⌘T', run: () => newTab() },
     { id: 'split-right', label: 'Split right', hint: '⌘D', run: () => split('row') },
     { id: 'split-down', label: 'Split down', hint: '⇧⌘D', run: () => split('column') },
-    { id: 'inbox', label: 'Toggle inbox panel', hint: '⌘I', run: () => toggleSide('inbox') },
+    ...(inboxEnabled ? [{ id: 'inbox', label: 'Toggle inbox panel', hint: '⌘I', run: () => toggleSide('inbox') }] : []),
     { id: 'browser', label: 'Toggle browser panel', hint: '⌘B', run: () => toggleSide('browser') },
     { id: 'activity', label: 'Toggle activity (every command, every tab)', hint: '⇧⌘A', run: () => toggleSide('activity') },
     { id: 'envs', label: 'Toggle environment links', hint: '⌘E', run: () => toggleSide('envs') },
     { id: 'history', label: 'Search history', hint: '⌘R', run: openHistory },
     { id: 'find', label: 'Find in terminal', hint: '⌘F', run: () => setFindFor(activeTabObj?.active) },
     { id: 'clear', label: 'Clear terminal', hint: '⌘K', run: () => activePane?.term.clear() },
-    { id: 'go-to', label: 'Go to anything: tabs, panes, agents, inbox, folders', hint: '⌘P', run: () => setPalette('goto') },
+    { id: 'go-to', label: `Go to anything: tabs, panes, agents, ${inboxEnabled ? 'inbox, ' : ''}folders`, hint: '⌘P', run: () => setPalette('goto') },
     { id: 'reopen-closed', label: 'Reopen the last closed pane or tab', hint: '⇧⌘T', run: reopenClosed },
     { id: 'zoom-pane', label: `${activeTabObj?.zoomed ? 'Unzoom: show the split again' : 'Zoom pane: fill the tab with this pane'}`, hint: '⇧⌘↩', run: toggleZoom },
     { id: 'balance-splits', label: 'Balance splits: equal sizes', hint: '⌃⌘=', run: balanceSplits },
@@ -760,10 +785,13 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     { id: 'pane-forward', label: 'Forward to the next pane you used', hint: '⌥⌘]', run: () => goTrail(1) },
     { id: 'move-tab-left', label: 'Move tab left', hint: '⌥⇧⌘←', run: () => moveTab(-1) },
     { id: 'move-tab-right', label: 'Move tab right', hint: '⌥⇧⌘→', run: () => moveTab(1) },
-    { id: 'di-full', label: 'Dev Inbox: open the full inbox in a tab', run: () => runInTab(inboxCommand ?? 'dev-inbox') },
-    { id: 'di-wizard', label: 'Dev Inbox: setup wizard', hint: 'GitLab, Jira, alerts', run: () => runInTab(`${inboxCommand ?? 'dev-inbox'} wizard`) },
-    { id: 'di-doctor', label: 'Dev Inbox: doctor', run: () => runInTab(`${inboxCommand ?? 'dev-inbox'} doctor`) },
-    { id: 'di-restart', label: 'Dev Inbox: restart the event stream', run: () => api.inboxRestart() },
+    { id: 'di-toggle', label: inboxEnabled ? 'Disable Dev Inbox' : 'Enable Dev Inbox', run: () => saveSettings({ devInbox: { enabled: !inboxEnabled } }) },
+    ...(inboxEnabled ? [
+      { id: 'di-full', label: 'Dev Inbox: open the full inbox in a tab', run: () => runInTab(inboxCommand ?? 'dev-inbox') },
+      { id: 'di-wizard', label: 'Dev Inbox: setup wizard', hint: 'GitLab, Jira, alerts', run: () => runInTab(`${inboxCommand ?? 'dev-inbox'} wizard`) },
+      { id: 'di-doctor', label: 'Dev Inbox: doctor', run: () => runInTab(`${inboxCommand ?? 'dev-inbox'} doctor`) },
+      { id: 'di-restart', label: 'Dev Inbox: restart the event stream', run: () => api.inboxRestart() },
+    ] : []),
     { id: 'art', label: `Viper background art: ${settings.backgroundArt ? 'on → turn off' : 'off → turn on'}`, run: () => saveSettings({ backgroundArt: !settings.backgroundArt }) },
     ...THEME_NAMES.map((th) => ({ id: `theme-${th}`, label: `Theme: ${th}`, hint: settings.theme === th ? 'current' : '', run: () => saveSettings({ theme: th }) })),
     { id: 'links', label: `Links open in: ${settings.links === 'browser' ? 'browser panel → switch to default browser' : 'default browser → switch to browser panel'}`, run: () => saveSettings({ links: settings.links === 'browser' ? 'external' : 'browser' }) },
@@ -811,7 +839,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         const status = STATUS_TEXT[p.status()];
         return { id: `gp-${p.id}`, label: `${d.title}${d.detail ? ` · ${d.detail}` : ''}`, hint: [`tab ${ti + 1}`, status, where].filter(Boolean).join(' · '), run: () => void focusPane(p.id) };
       });
-    const cards = [...inbox.cards.values()]
+    const cards = !inboxEnabled ? [] : [...inbox.cards.values()]
       .filter((c) => c.bucket !== 'digest')
       .map((c) => ({ id: `gc-${c.id}`, label: `Inbox: ${c.title}`, hint: [c.bucket === 'now' ? 'needs you now' : 'today', c.category].filter(Boolean).join(' · '), run: () => openCard(c) }));
     const dirs = recentDirs.map((d) => ({ id: `gd-${d}`, label: `Folder: ${d.replace(api.home, '~')}`, hint: 'new tab', run: () => newTab({ cwd: d }) }));
@@ -911,14 +939,17 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           )}
           <FocusMode
             settings={settings.focus}
+            inboxEnabled={inboxEnabled}
             save={(f) => saveSettings({ focus: { ...settings.focus, ...f } })}
             hidePanel={() => setSide(undefined)}
-            nowCards={[...inbox.cards.values()].filter((c) => c.bucket === 'now').map((c) => ({ id: c.id, title: c.title }))}
+            nowCards={!inboxEnabled ? [] : [...inbox.cards.values()].filter((c) => c.bucket === 'now').map((c) => ({ id: c.id, title: c.title }))}
             focusPane={(id) => void focusPane(id)}
           />
-          <button className={side === 'inbox' ? 'on' : ''} onClick={() => toggleSide('inbox')} title="Inbox (⌘I)">
-            Inbox{nowCount ? <span className="badge">{nowCount}</span> : null}
-          </button>
+          {inboxEnabled && (
+            <button className={side === 'inbox' ? 'on' : ''} onClick={() => toggleSide('inbox')} title="Inbox (⌘I)">
+              Inbox{nowCount ? <span className="badge">{nowCount}</span> : null}
+            </button>
+          )}
           <button className={side === 'browser' ? 'on' : ''} onClick={() => toggleSide('browser')} title="Browser (⌘B)">
             Browser
           </button>
@@ -938,7 +969,12 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
               needsYou: attentionCount > 0,
               lastActive: Math.max(0, ...terminals.all().map((p) => Math.max(p.lastOutput, p.last?.end ?? 0))),
             });
-            return <Vipi name={settings.vipi.name} state={vipi} mood={mood} onClick={() => (mood === 'alert' ? nextAttention() : setVipi((v) => ({ ...v, lastEvent: 'eat', lastEventAt: Date.now() })))} />;
+            const onClick = () => {
+              if (attentionCount) nextAttention();
+              const clickedAt = Date.now();
+              setVipi((v) => ({ ...v, clickedAt }));
+            };
+            return <Vipi name={settings.vipi.name} state={vipi} mood={mood} onClick={onClick} />;
           })()}
           {tabs.map((t, i) => (
             <div key={t.id} className={`tab-body ${t.zoomed ? 'zoom' : ''}`} style={{ display: i === activeTab ? 'flex' : 'none' }}>
@@ -990,6 +1026,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
               integration: !!activePane?.integration,
               shell: settings.shell ?? 'zsh',
               agents,
+              inboxEnabled,
               inbox: inboxStatus,
               inboxCommand,
               skillPacks: settings.skillPacks,
@@ -1007,7 +1044,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         )}
       </div>
       {palette === 'commands' && <Palette items={commandItems} extra={urlItems} placeholder="Type a command or a web address" onClose={() => setPalette(undefined)} />}
-      {palette === 'goto' && <Palette items={gotoItems()} placeholder="Go to a tab, pane, agent, Inbox card or folder" empty="Nothing open yet." onClose={() => setPalette(undefined)} />}
+      {palette === 'goto' && <Palette items={gotoItems()} placeholder={inboxEnabled ? 'Go to a tab, pane, agent, Inbox card or folder' : 'Go to a tab, pane, agent or folder'} empty="Nothing open yet." onClose={() => setPalette(undefined)} />}
       {palette === 'agents' && (
         <Palette
           items={agentItems()}

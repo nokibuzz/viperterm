@@ -88,6 +88,7 @@ export class TermPane {
       cursorBlink: true,
       cursorStyle: 'bar',
       theme: terminalTheme(settings.theme, settings.backgroundArt),
+      minimumContrastRatio: THEMES[settings.theme].minimumContrastRatio ?? 1,
       overviewRuler: { width: 8 },
       allowTransparency: true,
     });
@@ -425,6 +426,7 @@ export class TermPane {
     o.lineHeight = s.lineHeight;
     o.macOptionIsMeta = s.macOptionIsMeta;
     o.theme = terminalTheme(s.theme, s.backgroundArt);
+    o.minimumContrastRatio = THEMES[s.theme].minimumContrastRatio ?? 1;
     this.queueFit();
   }
 

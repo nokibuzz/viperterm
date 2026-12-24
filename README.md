@@ -351,6 +351,12 @@ the [Speedx offline install](https://github.com/nokibuzz/speedx/blob/main/SETUP.
 
 ### Dev Inbox
 
+To work without Dev Inbox, open the command palette (⇧⌘P) and choose **Disable Dev Inbox**.
+This closes the panel, removes its buttons, ⌘I, cards and setup prompts, and stops the event stream
+and file watcher. Profile imports ignore the `inbox` section and exports leave it out. **Enable Dev Inbox**
+in the same palette restores the integration with your saved settings. The switch is also available
+as `devInbox.enabled` in `settings.json`.
+
 The inbox panel runs `dev-inbox events --initial` and only reads its output. It never changes Dev Inbox
 state.
 
@@ -470,17 +476,22 @@ commands; the closest-command hint needs bash 4 or newer.
 - **Vipi**: the ViperTerm viper as a small emblem in the middle of the status line. It breathes when nothing
   happens and dims after two minutes, a green ring circles it while a command or an agent works, it flashes
   green on a passing command and shakes red on a failing one, and a deploy that passes gives it a new skin.
-  When an agent needs you its eyes burn red: click it to go there. `vt pet off` puts it away; `vt pet name
-  Mamba` renames it.
+  Click Vipi for a quick *✓ yum* and 15 quiet minutes. The ring then turns slowly, even at an idle
+  prompt, without a timer notification. Click again to restart the 15 minutes. Tabs still flag agents
+  that need you, and clicking Vipi still takes you there. `vt pet off` hides it. `vt pet name Mamba`
+  renames it.
 - **Celebrations**: when a command that failed passes and the passing run took at least a minute (tests,
   a build, a deploy), the viper strikes across the window with *Green after 3 tries*. In another app you get a
   notification instead. `vt pet celebrate` turns it off; `vt pet party` shows it now. With *reduce motion* on,
   the viper and the message show without motion.
 
 Themes: *graphite* (the default: clean gray, only a faint viper in the corner), *viper* (green and red, faint
-scales), *daylight* and *matrix*. Switch in the palette (*Theme: …*). You can turn the background art off
-there too. Updating from 0.5.0 or older moves you from *viper*, the old default, to *graphite* once; a theme
-you picked yourself stays.
+scales), *daylight*, *matrix* and *midnight*. Choose **Theme: midnight** in the palette (⇧⌘P) for long
+agent sessions. It pairs a dark slate background with soft white text, distinct ANSI colors for diffs
+and logs, and xterm contrast adjustment for custom colors. [Preview Midnight with sample agent output](docs/midnight.png).
+
+You can turn the background art off in the palette too. Updating from 0.5.0 or older moves you from
+*viper*, the old default, to *graphite* once. A theme you picked yourself stays.
 
 ## Settings
 
@@ -531,13 +542,13 @@ focus music file (pick it in ◎ Focus).
 
 ## Tests
 
-- `npm test`: 89 unit tests. They cover the split layout, escape sequences, history parsing, environment
+- `npm test`: unit tests. They cover the split layout, escape sequences, history parsing, environment
   templates, VictoriaLogs links and missing values, deploy detection, sign-in return, refused company sign-ins,
   company sign-in (Microsoft hosts, header filter, sign-in apps, managed Chrome/Edge policy, certificate rules),
   `vt` decoding, tab names, agents, skill packs, the quiz bank, links, team profiles (with Dev Inbox defaults,
   several Jira and Argo CD, outside hosts), the focus timer, the shell assist install, the Dev Inbox version
   check and the snake game.
-- `VIPERTERM_SMOKE=<dir>`: a scripted run through the real app, with 76 checks and screenshots. The release
+- `VIPERTERM_SMOKE=<dir>`: a scripted run through the real app, with checks and screenshots. The release
   notes give the result for the packaged app. The checks cover:
   - standard commands: echo, `false` (exit 1), `cd`, `ls | head`, unicode and emoji, 30,000 lines of output,
     `sleep 2`, git;
@@ -562,7 +573,7 @@ focus music file (pick it in ◎ Focus).
   - the Entra SSO module loading in the app (with no SSO extension on the test Mac);
   - a focus block started and stopped, with the summary;
   - a task added through the form's call, shown with Done/Edit/Delete and marked done; demo off showing **Set up**;
-  - the four themes, the quiz topics and every fun mode.
+  - the five themes, the quiz topics and every fun mode.
 - **Not yet tested:** a real Apple Silicon Mac, a real company SSO (the Microsoft SSO plug-in path is built
   from Firefox's public implementation and never ran against a real Company Portal), real Codex or Claude Code notifications,
   and focus music with a real speaker (the smoke run checks that the file is copied and loaded, not that you hear it).

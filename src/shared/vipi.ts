@@ -4,7 +4,7 @@
  */
 import { mainCommand } from './tabs.js';
 
-export type VipiMood = 'sleep' | 'idle' | 'crawl' | 'eat' | 'hiss' | 'shed' | 'alert';
+export type VipiMood = 'sleep' | 'idle' | 'crawl' | 'yum' | 'content' | 'eat' | 'hiss' | 'shed' | 'alert';
 
 export interface VipiSettings {
   /** Vipi crawls along the status line. */
@@ -25,6 +25,8 @@ export interface VipiState {
   skin: number;
   lastEvent?: 'eat' | 'hiss' | 'shed';
   lastEventAt?: number;
+  /** Only a deliberate click starts the quiet period. */
+  clickedAt?: number;
 }
 
 export interface Skin {
@@ -53,12 +55,17 @@ export function vipiLength(fed: number): number {
 export const REACTION_MS = { eat: 1800, hiss: 2200, shed: 3000 } as const;
 /** No activity for this long: Vipi falls asleep. */
 export const SLEEP_MS = 120_000;
+export const VIPI_QUIET_MS = 15 * 60_000;
 
 export function vipiMood(i: { now: number; state: VipiState; running: boolean; needsYou: boolean; lastActive: number }): VipiMood {
+  const { clickedAt, lastEvent, lastEventAt } = i.state;
+  if (clickedAt !== undefined && i.now - clickedAt < VIPI_QUIET_MS) {
+    return i.now - clickedAt < REACTION_MS.eat ? 'yum' : 'content';
+  }
   if (i.needsYou) return 'alert';
-  const ev = i.state.lastEvent;
-  if (ev && i.state.lastEventAt !== undefined && i.now - i.state.lastEventAt < REACTION_MS[ev]) return ev;
-  if (i.running) return 'crawl';
+  // A command that ended during the quiet period must not speak when the timer expires.
+  if (lastEvent && lastEventAt !== undefined && (clickedAt === undefined || lastEventAt >= clickedAt + VIPI_QUIET_MS) && i.now - lastEventAt < REACTION_MS[lastEvent]) return lastEvent;
+  if (i.running || clickedAt !== undefined) return 'crawl';
   if (i.now - i.lastActive > SLEEP_MS) return 'sleep';
   return 'idle';
 }
@@ -74,6 +81,7 @@ export function vipiBubble(mood: VipiMood, name: string): string | undefined {
   switch (mood) {
     case 'sleep':
       return 'z z z';
+    case 'yum':
     case 'eat':
       return '✓ yum';
     case 'hiss':

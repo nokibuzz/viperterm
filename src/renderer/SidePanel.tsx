@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { componentsFor, linksFor, missingLinks, type EnvSettings, type ResolvedLink } from '../shared/envs.js';
-import { applyProfile, diffProfile, exportProfile, jiraList, parseProfile, revertProfile, slug, type ParsedProfile, type StoredProfile } from '../shared/profiles.js';
+import { applyProfile, diffProfile, exportProfile, jiraList, parseProfile, profileForExport, revertProfile, slug, type ParsedProfile, type StoredProfile } from '../shared/profiles.js';
 import { checkoutDir, DEV_INBOX_INSTALL, DEV_INBOX_REF, devInboxUpdate, olderThan } from '../shared/links.js';
 import { normalizeUrl } from '../shared/osc.js';
 import { ssoReport } from '../shared/sso.js';
@@ -68,9 +68,11 @@ export function SidePanel(props: {
     <aside className="side" style={{ width: props.width }}>
       <div className="side-drag" onPointerDown={onDrag} />
       <div className="side-tabs">
-        <button className={props.view === 'inbox' ? 'on' : ''} onClick={() => props.setView('inbox')}>
-          Inbox
-        </button>
+        {props.settings.devInbox.enabled && (
+          <button className={props.view === 'inbox' ? 'on' : ''} onClick={() => props.setView('inbox')}>
+            Inbox
+          </button>
+        )}
         <button className={props.view === 'browser' ? 'on' : ''} onClick={() => props.setView('browser')}>
           Browser
         </button>
@@ -92,7 +94,7 @@ export function SidePanel(props: {
         </button>
       </div>
       {props.view === 'inbox' && <InboxView {...props} />}
-      {props.view === 'browser' && <BrowserView state={props.browser} covered={props.browserCovered} width={props.width} browser={props.settings.browser} />}
+      {props.view === 'browser' && <BrowserView inboxEnabled={props.settings.devInbox.enabled} state={props.browser} covered={props.browserCovered} width={props.width} browser={props.settings.browser} />}
       {props.view === 'activity' && <ActivityView list={props.activity} show={props.showCommand} />}
       {props.view === 'links' && <LinksView bookmarks={props.bookmarks} team={props.teamLinks} teamName={props.teamName} open={props.openLink} currentPage={props.browser.url ? { url: props.browser.url, title: props.browser.title } : undefined} />}
       {props.view === 'guide' && <GuideView g={props.guide} runInTab={props.runInTab} insertEnvExample={props.insertEnvExample} installSkills={props.installSkills} openView={props.setView} setup={() => void wizardCommand(props.inboxCommand ?? 'dev-inbox', props.activeProfile).then(props.runInTab)} />}
@@ -158,14 +160,6 @@ function InboxView({ inbox, status, inboxCommand, runInTab, openCard, focusSessi
       <button onClick={() => api.inboxRestart()} title="Restart the event stream">↻</button>
     </div>
   );
-  if (status.state === 'off') {
-    return (
-      <div className="inbox empty-state">
-        <p>Dev Inbox is turned off in settings.</p>
-        <button onClick={() => api.saveSettings({ devInbox: { enabled: true } })}>Turn on</button>
-      </div>
-    );
-  }
   if (status.state === 'missing') return <InboxSetup detail={status.detail} runInTab={runInTab} />;
   if (status.state === 'incompatible') return <InboxSetup detail={`${status.command}: ${status.detail}`} incompatible path={status.path} runInTab={runInTab} />;
   const failing = failingSources(inbox);
@@ -440,7 +434,7 @@ function TaskForm({ initial, onSave, onCancel }: { initial?: TaskRecord; onSave:
 }
 
 /** The browser panel: a URL bar here; the page itself is a native view placed over the area below it. */
-function BrowserView({ state, covered, width, browser }: { state: BrowserState; covered: boolean; width: number; browser: BrowserSettings }) {
+function BrowserView({ state, covered, width, browser, inboxEnabled }: { inboxEnabled: boolean; state: BrowserState; covered: boolean; width: number; browser: BrowserSettings }) {
   const area = useRef<HTMLDivElement>(null);
   const [url, setUrl] = useState(state.url);
   useEffect(() => setUrl(state.url), [state.url]);
@@ -501,7 +495,7 @@ function BrowserView({ state, covered, width, browser }: { state: BrowserState; 
       <div className="browser-area" ref={area}>
         {!state.url && (
           <div className="browser-empty muted">
-            <p>Cmd+click a link in the terminal, or click an inbox card, to open it here.</p>
+            <p>Cmd+click a link in the terminal{inboxEnabled ? ', or click an inbox card,' : ''} to open it here.</p>
             <p className="small">Its own cookie store. Sign-ins stay until you clear them.</p>
           </div>
         )}
@@ -662,13 +656,17 @@ function ProfileBar({ settings, active }: { settings: Settings; active?: StoredP
     const r = await api.profileOpen();
     if (!r) return;
     if (r.error) return setNote(r.error);
-    setPreview({ file: r.file, parsed: parseProfile(r.text) });
+    const parsed = parseProfile(r.text, { includeInbox: settings.devInbox.enabled });
+    if (!settings.devInbox.enabled && parsed.profile) {
+      const saved = settings.profiles.find((x) => x.id === parsed.profile!.id);
+      if (saved?.inbox) parsed.profile.inbox = saved.inbox;
+    }
+    setPreview({ file: r.file, parsed });
   };
   const exportActive = async () => {
     let profile;
     if (active) {
-      const { importedAt: _a, previous: _p, ...p } = active;
-      profile = p;
+      profile = profileForExport(active, settings.devInbox.enabled);
     } else {
       const name = window.prompt('Team profile name (colleagues see it when they import)', 'My team');
       if (!name) return;
@@ -754,7 +752,7 @@ function ProfileBar({ settings, active }: { settings: Settings; active?: StoredP
                   <ul className="small warn">{preview.parsed.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
                 )}
                 {p.folders?.length ? <p className="muted small">Picked automatically in folders containing: {p.folders.join(', ')}</p> : null}
-                {p.inbox ? <p className="muted small" data-profile-inbox>Dev Inbox defaults: {inboxSummary(p.inbox)}. Setup in the Inbox panel uses them; each person types only their own tokens.</p> : null}
+                {settings.devInbox.enabled && p.inbox ? <p className="muted small" data-profile-inbox>Dev Inbox defaults: {inboxSummary(p.inbox)}. Setup in the Inbox panel uses them; each person types only their own tokens.</p> : null}
                 <p className="muted small">Profiles carry no tokens, cookies, personal links, commands or deploy patterns. Your own environments and deploy settings stay as they are.</p>
               </>
             )
@@ -783,7 +781,7 @@ function EnvsView({ envs, guess, open, insertExample, settings, active }: { envs
   if (!envs.list.length || !envs.links.length) {
     return (
       <div className="inbox">
-        <ProfileBar settings={settings} active={active} />
+        <ProfileBar key={String(settings.devInbox.enabled)} settings={settings} active={active} />
         <div className="empty-state">
           <h3>Environment links</h3>
           <p className="muted">
@@ -813,7 +811,7 @@ function EnvsView({ envs, guess, open, insertExample, settings, active }: { envs
   const missing = component && known ? missingLinks(envs, env, component) : [];
   return (
     <div className="inbox">
-      <ProfileBar settings={settings} active={active} />
+      <ProfileBar key={String(settings.devInbox.enabled)} settings={settings} active={active} />
       <div className="chips">
         {envs.list.map((e) => (
           <button key={e.name} className={`chip ${e.name === env ? 'on' : ''} ${/prod/i.test(e.name) ? 'prod' : ''}`} onClick={() => setEnv(e.name)}>

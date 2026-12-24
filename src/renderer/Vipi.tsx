@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { SKINS, vipiBubble, type Celebration, type VipiMood, type VipiState } from '../shared/vipi.js';
+import { SKINS, VIPI_QUIET_MS, vipiBubble, type Celebration, type VipiMood, type VipiState } from '../shared/vipi.js';
 import snakeLogo from './assets/viper.png';
 
 const SKIN_CLASS = ['emerald', 'jungle', 'ruby', 'obsidian', 'mint', 'ember'];
@@ -17,7 +17,7 @@ export function Vipi({ name, state, mood, onClick }: { name: string; state: Vipi
       <div
         className={`vipi ${mood} skin-${SKIN_CLASS[state.skin % SKIN_CLASS.length]}`}
         onClick={onClick}
-        title={`${name} · ${state.fed} passing commands · ${skin.name} skin${mood === 'alert' ? ' · click to go there' : ''}`}
+        title={`${name} · ${state.fed} passing commands · ${skin.name} skin${mood === 'alert' ? ' · click to go there' : ` · click to rest for ${VIPI_QUIET_MS / 60_000} min`}`}
         data-vipi={mood}
       >
         {bubble && <div className="vipi-bubble">{bubble}</div>}

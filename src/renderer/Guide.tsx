@@ -59,6 +59,7 @@ export interface GuideState {
   integration: boolean;
   shell: string;
   agents: string[];
+  inboxEnabled: boolean;
   inbox: InboxStatus;
   inboxCommand?: string;
   skillPacks: string[];
@@ -165,10 +166,10 @@ export function GuideView({ g, runInTab, insertEnvExample, installSkills, openVi
       id: 'notify',
       title: 'Agent notifications',
       state: 'info',
-      text: 'A red "needs you" tab when an agent asks for permission. Claude Code: /config → Notifications → terminal bell. Codex: add "notifications = true" under [tui] in ~/.codex/config.toml (if [tui] is there, add only that line), then restart the Codex tab. Dev Inbox hooks (Setup wizard) are a separate step: they write ~/.codex/hooks.json; approve them once with /hooks in Codex.',
+      text: 'A red "needs you" tab when an agent asks for permission. Claude Code: /config → Notifications → terminal bell. Codex: add "notifications = true" under [tui] in ~/.codex/config.toml (if [tui] is there, add only that line), then restart the Codex tab.' + (g.inboxEnabled ? ' Dev Inbox hooks (Setup wizard) are a separate step: they write ~/.codex/hooks.json; approve them once with /hooks in Codex.' : ''),
       action: { label: copied === 'notify' ? 'Copied' : 'Copy Codex lines', run: () => copy('notify', '[tui]\nnotifications = true') },
     },
-    {
+    ...(g.inboxEnabled ? [{
       id: 'inbox',
       title: 'Dev Inbox',
       state: inboxOk && g.configured !== false ? 'ok' : 'todo',
@@ -189,7 +190,7 @@ export function GuideView({ g, runInTab, insertEnvExample, installSkills, openVi
                 : `Not found. Open the Inbox panel and click "Find Dev Inbox", or install it once: ${DEV_INBOX_INSTALL.replace('\n', ' && ')}`,
       action: inboxOk ? { label: 'Setup wizard', run: () => (setup ? setup() : runInTab(`${g.inboxCommand ?? 'dev-inbox'} wizard`)) } : { label: 'Open Inbox panel', run: () => openView('inbox') },
       action2: inboxOk ? { label: g.demo ? 'Turn off demo' : 'Show demo', run: () => void api.saveSettings({ devInbox: { enabled: true, demo: !g.demo } }) } : undefined,
-    },
+    } satisfies Step] : []),
     {
       id: 'signin',
       title: 'Company sign-in',

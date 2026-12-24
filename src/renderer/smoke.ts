@@ -536,6 +536,9 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('dropping a folder types its escaped path', highlighted && dropped.endsWith("b'/tmp/vtsmoke\\\\ drop/retest\\\\ \\\\(1\\\\) '"), { highlighted, dropped });
     await until(() => p.prompts.length > 0 && !p.current, 3000);
 
+    // The key and drop probes leave the terminal in raw mode.
+    await run('stty sane');
+
     // Splits and the bell in a pane you are not looking at.
     ctx().actions.current('split-right');
     const split = await until(() => ctx().terminals.all().length === 2 && ctx().terminals.all()[1].prompts.length > 0, 15000);
@@ -629,7 +632,7 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     b = await settle(`http://127.0.0.1:${port}/app/fromtool`, 'ok fromtool');
     check('$BROWSER opens a page in the browser panel', b, b ?? (await api.smokeBrowser()));
     // Company sign-in that refuses the embedded browser: named, with the page you asked for one click away.
-    await run(`vt open http://127.0.0.1:${port}/adfs/ls/?wa=wsignin1.0`);
+    await run(`vt open 'http://127.0.0.1:${port}/adfs/ls/?wa=wsignin1.0'`);
     const sso = await until(() => document.querySelector('[data-browser-sso]'), 6000);
     check('a refused company sign-in is named, with Open in browser', sso?.textContent?.includes('AADSTS53003'), sso?.textContent ?? (await api.smokeBrowser()));
     (document.querySelector('[data-sso-open]') as HTMLButtonElement | null)?.click();
@@ -760,6 +763,62 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
       check('back to the working Dev Inbox', await until(async () => (await api.inboxStatus()).state === 'running', 20000), await api.inboxStatus());
     }
 
+    check('graphite is the default theme, plain gray with no scale pattern', document.documentElement.dataset.theme === 'graphite' && getComputedStyle(document.documentElement).getPropertyValue('--scales').trim() === 'none', document.documentElement.dataset.theme);
+    // Turn off the whole integration from the palette while its panel is open.
+    const chooseCommand = async (label: string) => {
+      ctx().setPalette('commands');
+      const item = await until(() => [...document.querySelectorAll('.palette-item .label')].find((e) => e.textContent === label), 2000);
+      item?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    };
+    ctx().setSide('inbox');
+    await until(() => document.querySelector('.side-tabs .on')?.textContent === 'Inbox', 2000);
+    await chooseCommand('Disable Dev Inbox');
+    check('disabling Inbox closes the panel and clears its cards', await until(() => !document.querySelector('aside.side, button[title^="Inbox"]') && !ctx().inboxRef.current.cards.size, 3000));
+    check('disabled Inbox has no stream, command or log', (await api.inboxStatus()).state === 'off' && !await api.inboxCommand() && !(await api.inboxLog()).length);
+    ctx().actions.current('toggle-inbox');
+    await sleep(150);
+    check('⌘I cannot open a disabled Inbox', !document.querySelector('aside.side'));
+    ctx().setSide('guide');
+    check('Guide and side tabs omit Inbox', await until(() => step('shell') && !/inbox/i.test(document.querySelector('aside.side')?.textContent ?? ''), 2000));
+    ctx().setSide(undefined);
+    ctx().setPalette('commands');
+    check('only the enable action remains', await until(() => gotoLabels().filter((l) => /inbox/i.test(l)).join() === 'Enable Dev Inbox', 2000));
+    await chooseCommand('Theme: midnight');
+    check('midnight applies to an existing terminal', await until(() => document.documentElement.dataset.theme === 'midnight' && p.term.options.minimumContrastRatio === 4.5, 2000));
+    document.querySelector<HTMLElement>('[data-vipi]')?.click();
+    check('Vipi acknowledges a click', await until(() => vipiMoodNow() === 'yum', 1000));
+    await run('false');
+    check('Vipi rests through command reactions', await until(() => vipiMoodNow() === 'content' && !document.querySelector('.vipi-bubble') && !document.querySelector('.vipi')?.getAnimations({ subtree: true }).length, 4000));
+    document.querySelector<HTMLButtonElement>('[data-deploy-offer] button.icon')?.click();
+    // A sample agent reply, including ANSI, indexed and RGB colors.
+    const review = [
+      '  \\033[1;36mReview\\033[0m   src/session.ts',
+      '',
+      '  The client gives up on the first timeout. Retry transient failures up to three times.',
+      '  Keep authentication failures on the existing error path.',
+      '',
+      '  \\033[34m@@ -14,4 +14,4 @@  createSession()\\033[0m',
+      '    const client = new Client({',
+      '  \\033[31m-   retries: 0,\\033[0m',
+      '  \\033[32m+   retries: 3,\\033[0m',
+      '      timeout: 5000,',
+      '    });',
+      '',
+      '  \\033[35mTests\\033[0m    \\033[32m12 passed\\033[0m   \\033[33m1 skipped\\033[0m   \\033[90m0.42s\\033[0m',
+      '  \\033[38;5;244mSkipped the integration test because the local service is offline.\\033[0m',
+      '',
+      '  \\033[38;2;110;135;195mNext step\\033[0m   Run the integration test with the service running.',
+      '',
+    ].join('\\r\\n');
+    await run(`printf '${review}' > review.ansi`);
+    await run('clear; cat review.ansi');
+    await sleep(400);
+    await api.smokeShot('midnight');
+    await chooseCommand('Enable Dev Inbox');
+    check('enabling Inbox restores the button and stream', await until(() => document.querySelector('button[title^="Inbox"]') && (!api.smokeInbox || ctx().inboxRef.current.cards.size > 0), 15000));
+    await chooseCommand('Theme: graphite');
+    check('switching away restores normal contrast', await until(() => p.term.options.minimumContrastRatio === 1, 2000));
+
     // Looks: panels, themes and fun modes, each with a screenshot.
     await run('clear; ls -G / ; git -C /tmp/vtsmoke-repo status --short');
     ctx().setSide('browser');
@@ -767,9 +826,8 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await api.smokeShot('browser');
     ctx().setSide(api.smokeInbox ? 'inbox' : 'activity');
     await sleep(600);
-    check('graphite is the default theme, plain gray with no scale pattern', document.documentElement.dataset.theme === 'graphite' && getComputedStyle(document.documentElement).getPropertyValue('--scales').trim() === 'none', document.documentElement.dataset.theme);
     await api.smokeShot('graphite');
-    ctx().saveSettings({ theme: 'graphite' });
+    ctx().saveSettings({ theme: 'viper' });
     await sleep(700);
     await api.smokeShot('viper');
     ctx().setSide('envs');

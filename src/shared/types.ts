@@ -6,8 +6,8 @@ import { DEFAULT_BOOKMARKS, type BookmarkSettings } from './links.js';
 import { DEFAULT_SKILL_PACKS } from './tabs.js';
 import type { StoredProfile } from './profiles.js';
 
-export type ThemeName = 'graphite' | 'viper' | 'daylight' | 'matrix';
-export const THEME_NAMES: ThemeName[] = ['graphite', 'viper', 'daylight', 'matrix'];
+export const THEME_NAMES = ['graphite', 'viper', 'daylight', 'matrix', 'midnight'] as const;
+export type ThemeName = (typeof THEME_NAMES)[number];
 export type LinkTarget = 'browser' | 'external';
 
 export interface Settings {

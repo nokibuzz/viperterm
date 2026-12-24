@@ -2,7 +2,7 @@ import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'elect
 import type { MenuAction } from '../shared/types.js';
 
 /** App menu. Shortcuts live here so they work even while the terminal or the browser has focus. */
-export function buildMenu(opts: { newWindow: () => void; openSettings: () => void }): Menu {
+export function buildMenu(opts: { inboxEnabled: boolean; newWindow: () => void; openSettings: () => void }): Menu {
   const send = (action: MenuAction) => () => BrowserWindow.getFocusedWindow()?.webContents.send('menu', action);
   const item = (label: string, accelerator: string, action: MenuAction): MenuItemConstructorOptions => ({ label, accelerator, click: send(action) });
   const template: MenuItemConstructorOptions[] = [
@@ -60,7 +60,7 @@ export function buildMenu(opts: { newWindow: () => void; openSettings: () => voi
       submenu: [
         item('Command Palette…', 'CmdOrCtrl+Shift+P', 'palette'),
         item('Go to Anything…', 'CmdOrCtrl+P', 'go-to'),
-        item('Inbox', 'CmdOrCtrl+I', 'toggle-inbox'),
+        ...(opts.inboxEnabled ? [item('Inbox', 'CmdOrCtrl+I', 'toggle-inbox')] : []),
         item('Browser', 'CmdOrCtrl+B', 'toggle-browser'),
         item('Activity', 'CmdOrCtrl+Shift+A', 'toggle-activity'),
         item('Environment Links', 'CmdOrCtrl+E', 'toggle-envs'),

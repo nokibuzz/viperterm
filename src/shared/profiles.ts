@@ -254,15 +254,15 @@ function shapeErrors(raw: Record<string, unknown>): string[] {
 }
 
 /** Reads and checks a profile file. Errors stop the import; warnings are shown in the preview. Never throws. */
-export function parseProfile(text: string): ParsedProfile {
+export function parseProfile(text: string, { includeInbox = true } = {}): ParsedProfile {
   try {
-    return readProfile(text);
+    return readProfile(text, includeInbox);
   } catch (e) {
     return { errors: [`Could not read this profile: ${(e as Error).message}. Check the field types against the README example.`], warnings: [] };
   }
 }
 
-function readProfile(text: string): ParsedProfile {
+function readProfile(text: string, includeInbox: boolean): ParsedProfile {
   const errors: string[] = [];
   const warnings: string[] = [];
   let raw: Record<string, unknown>;
@@ -329,7 +329,7 @@ function readProfile(text: string): ParsedProfile {
     })
     .map((b) => ({ name: String(b.name || b.url), url: b.url, ...(b.note ? { note: String(b.note) } : {}) }));
   const folders = Array.isArray(raw.folders) ? raw.folders.filter((f): f is string => typeof f === 'string' && f.trim().length > 1) : undefined;
-  const inbox = readInbox(raw.inbox, errors, warnings);
+  const inbox = includeInbox ? readInbox(raw.inbox, errors, warnings) : undefined;
   const browserRaw = raw.browser as { external?: unknown } | undefined;
   const external = Array.isArray(browserRaw?.external)
     ? [...new Set(browserRaw.external.filter((h): h is string => typeof h === 'string').map((h) => h.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/?#].*$/, '')))].filter((h) => {
@@ -388,6 +388,12 @@ function diffBy<T>(before: T[], after: T[], key: (t: T) => string): ChangeSet {
 
 const linkKey = (l: LinkDef) => [l.name, l.envs?.join(',') ?? '*', l.components?.join(',') ?? '*'].join(' · ');
 // (diffBy compares the whole link, so a changed query or range counts as "changed".)
+
+// An inactive integration leaves previously saved defaults alone, but does not share them.
+export function profileForExport(active: StoredProfile, includeInbox: boolean): TeamProfile {
+  const { importedAt, previous, inbox, ...profile } = active;
+  return includeInbox && inbox ? { ...profile, inbox } : profile;
+}
 
 /** What an import changes, compared with the profile you have (or nothing). */
 export function diffProfile(before: TeamProfile | undefined, after: TeamProfile): ProfileDiff {

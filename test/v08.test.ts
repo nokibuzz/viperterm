@@ -35,6 +35,21 @@ describe('0.8: Vipi on the status line', () => {
     expect(mood({})).toBe('idle');
   });
 
+  it('rests after a click and silently spins after exactly 15 minutes, even if idle', () => {
+    const clickedAt = 10_000_000;
+    const deadline = clickedAt + 15 * 60_000;
+    const state = { ...fresh, clickedAt };
+    expect(mood({ state, running: true })).toBe('yum');
+    expect(mood({ state, now: clickedAt + 2000, needsYou: true })).toBe('content');
+    expect(vipiBubble('content', 'Vipi')).toBeUndefined();
+    const busy = vipiEvent(state, 'fail', deadline - 1);
+    expect(mood({ state: busy, now: deadline - 1, running: true })).toBe('content');
+    expect(mood({ state: busy, now: deadline })).toBe('crawl');
+    expect(mood({ state: busy, now: deadline + 5000, running: true })).toBe('crawl');
+    expect(mood({ state: { ...busy, clickedAt: deadline - 5000 }, now: deadline })).toBe('content');
+    expect(mood({ state: vipiEvent(state, 'pass', deadline + 1), now: deadline + 2 })).toBe('eat');
+  });
+
   it('says something above its head', () => {
     expect(vipiBubble('alert', 'Mamba')).toBe('Mamba: someone needs you →');
     expect(vipiBubble('crawl', 'Vipi')).toBeUndefined();
