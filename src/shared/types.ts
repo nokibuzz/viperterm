@@ -3,11 +3,15 @@
 import { DEFAULT_VIPI, type VipiSettings } from './vipi.js';
 import { DEFAULT_ENVS, type EnvSettings } from './envs.js';
 import { DEFAULT_BOOKMARKS, type BookmarkSettings } from './links.js';
-import { DEFAULT_SKILL_PACKS } from './tabs.js';
+import { DEFAULT_SKILL_PACKS, type TabIconId } from './tabs.js';
 import type { StoredProfile } from './profiles.js';
+import type { UpdateState } from './update.js';
+import type { Welcome } from './welcome.js';
 
 export const THEME_NAMES = ['graphite', 'viper', 'daylight', 'matrix', 'midnight'] as const;
 export type ThemeName = (typeof THEME_NAMES)[number];
+/** Where the tabs are: a row in the title bar, or a list on the left. */
+export type TabBarPlace = 'top' | 'side';
 export type LinkTarget = 'browser' | 'external';
 
 export interface Settings {
@@ -15,6 +19,9 @@ export interface Settings {
   fontSize: number;
   lineHeight: number;
   theme: ThemeName;
+  tabBar: TabBarPlace;
+  /** Ask GitHub for a newer version on start and every six hours. Off: only when you click Update. */
+  checkUpdates: boolean;
   /** 2 since 0.5.1: graphite became the default theme. */
   settingsVersion: number;
   /** Shell to run. Default: $SHELL, then /bin/zsh. */
@@ -142,6 +149,8 @@ export const DEFAULT_SETTINGS: Settings = {
   fontSize: 13,
   lineHeight: 1.15,
   theme: 'graphite',
+  tabBar: 'side',
+  checkUpdates: true,
   settingsVersion: 2,
   shellIntegration: true,
   shellAssist: { autosuggest: true, highlight: true, autocorrect: true, completion: true, tools: true },
@@ -168,6 +177,8 @@ export interface GitInfo {
   branch?: string;
   /** Changed files (staged, unstaged and untracked). */
   dirty?: number;
+  /** The kind of project (React, Java…), also outside git. */
+  project?: TabIconId;
 }
 
 export interface PtyCreate {
@@ -342,6 +353,9 @@ export type MenuAction =
   | 'balance-splits'
   | 'move-tab-left'
   | 'move-tab-right'
+  | 'rename-tab'
+  | 'toggle-tab-bar'
+  | 'check-updates'
   | 'pane-back'
   | 'pane-forward'
   | 'go-to'
@@ -357,6 +371,16 @@ export interface ViperApi {
 
   ptyCreate(req: PtyCreate): Promise<{ ok: true; nonce: string } | { ok: false; error: string }>;
   gitInfo(cwd: string): Promise<GitInfo>;
+  /** What to show on start; only the first window gets an answer. */
+  welcome(): Promise<Welcome | undefined>;
+  /** The tour or the news was closed: do not show it again. */
+  welcomeSeen(): void;
+  updateState(): Promise<UpdateState>;
+  updateCheck(): Promise<UpdateState>;
+  updateDownload(): Promise<UpdateState>;
+  /** Quits, swaps the app and opens it again. */
+  updateInstall(): void;
+  onUpdate(cb: (s: UpdateState) => void): () => void;
   about(): Promise<{ version: string; arch: string; rosetta: boolean; electron: string }>;
   /** Agent commands found on your PATH, e.g. ["claude", "codex"]. */
   agentsInstalled(): Promise<string[]>;

@@ -58,6 +58,85 @@ export function tabTitle(i: TabInput): TabTitle {
   return { title: cleanProgramTitle(i.programTitle) ?? 'shell' };
 }
 
+const TOOLS = {
+  npm: ['npm', 'npx'],
+  yarn: ['yarn'],
+  pnpm: ['pnpm', 'pnpx'],
+  bun: ['bun', 'bunx'],
+  deno: ['deno'],
+  node: ['node', 'nodemon', 'tsx'],
+  typescript: ['tsc', 'ts-node'],
+  vite: ['vite', 'vitest'],
+  nextjs: ['next'],
+  angular: ['ng'],
+  git: ['git', 'gh', 'glab', 'lazygit', 'tig'],
+  docker: ['docker', 'docker-compose', 'podman', 'colima', 'lazydocker'],
+  kubernetes: ['kubectl', 'k9s', 'helm', 'minikube', 'kubectx', 'kubens', 'stern'],
+  terraform: ['terraform', 'tofu', 'terragrunt'],
+  java: ['java', 'javac', 'jshell', 'jar'],
+  maven: ['mvn', 'mvnw', 'mvnd'],
+  gradle: ['gradle', 'gradlew'],
+  kotlin: ['kotlin', 'kotlinc'],
+  python: ['python', 'python3', 'pip', 'pip3', 'uv', 'uvx', 'poetry', 'pytest', 'ipython', 'jupyter'],
+  go: ['go'],
+  rust: ['cargo', 'rustc', 'rustup'],
+  ruby: ['ruby', 'bundle', 'rails', 'rake', 'gem', 'irb'],
+  php: ['php', 'composer', 'artisan'],
+  swift: ['swift', 'xcodebuild', 'pod'],
+  dotnet: ['dotnet'],
+  flutter: ['flutter', 'dart'],
+  postgres: ['psql', 'pg_dump', 'pg_restore', 'pgcli'],
+  mysql: ['mysql', 'mysqldump'],
+  redis: ['redis-cli', 'redis-server'],
+  vim: ['vi', 'vim', 'nvim'],
+} as const;
+
+/** `eye` is the viper's eye: nothing clearer to show. */
+export type TabIconId = 'claude' | 'codex' | 'gemini' | 'cursor' | 'opencode' | 'aider' | 'react' | 'vue' | 'svelte' | keyof typeof TOOLS | 'eye';
+
+const AGENT_ICONS: Record<string, TabIconId> = { 'Claude Code': 'claude', Codex: 'codex', 'Gemini CLI': 'gemini', 'Cursor Agent': 'cursor', opencode: 'opencode', Aider: 'aider' };
+const TOOL_ICONS = new Map<string, TabIconId>(Object.entries(TOOLS).flatMap(([icon, bins]) => bins.map((b) => [b, icon as TabIconId] as const)));
+
+/** The tool a command line runs: "cd web && sudo PORT=1 ./mvnw test" → maven. */
+export function commandIcon(command: string | undefined): TabIconId | undefined {
+  if (!command?.trim()) return undefined;
+  const words = mainCommand(command).split(/\s+/);
+  const bin = words.find((w) => !/^(sudo|env|time|command|exec|nohup|caffeinate)$/.test(w) && !/^\w+=/.test(w) && !w.startsWith('-'));
+  const name = bin?.split('/').pop() ?? '';
+  return TOOL_ICONS.get(name) ?? TOOL_ICONS.get(name.replace(/[\d.]+$/, ''));
+}
+
+export interface IconInput {
+  agent?: string;
+  /** The command that runs now. */
+  command?: string;
+  /** The kind of project the folder holds. */
+  project?: TabIconId;
+  /** The last command that finished. */
+  lastCommand?: string;
+  /** The folder is in a git repository. */
+  repo?: boolean;
+}
+
+/**
+ * The icon that says most about a tab, over all its panes (put the active one first: it wins a tie): an agent,
+ * then the tool that runs, the kind of project, the last tool you used, git, and else the viper's eye.
+ */
+export function tabIcon(panes: IconInput[]): TabIconId {
+  const order: ((p: IconInput) => TabIconId | undefined)[] = [
+    (p) => (p.agent ? AGENT_ICONS[p.agent] : undefined),
+    (p) => commandIcon(p.command),
+    (p) => p.project,
+    (p) => commandIcon(p.lastCommand),
+    (p) => (p.repo ? 'git' : undefined),
+  ];
+  for (const pick of order) for (const p of panes) {
+    const icon = pick(p);
+    if (icon) return icon;
+  }
+  return 'eye';
+}
+
 /** Coding agents you can start in a new tab. `bin` is looked up on your PATH. */
 export const AGENT_LAUNCHERS = [
   { bin: 'claude', name: 'Claude Code' },

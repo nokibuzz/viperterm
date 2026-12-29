@@ -21,7 +21,8 @@ keeps all of that next to your shell:
 | You want to… | In ViperTerm |
 |---|---|
 | know which agent needs you | Each tab says **Claude Code · Fix login redirect** and turns red when the agent rings for you (a permission prompt, for example). |
-| see what a tab is doing | Tabs show the agent and its topic, the running command (`npm run dev`), or the folder and git branch. Double-click a tab to rename it. |
+| see what a tab is doing | Tabs show the agent and its topic, the running command (`npm run dev`), or the folder and git branch, with an icon for the agent, tool or project. Double-click a tab to rename it. |
+| see many tabs at once | Tabs are a list on the left, with the name, topic and status of each. ⇧⌘B moves them to the top. |
 | start an agent | **✦ agent** in the tab bar, ⇧⌘N or `vt agent codex` opens a new tab in the same folder. |
 | open a link without leaving the terminal | ⌘+click, `vt open <url>`, or any tool that opens a browser (`gh`, `vite`, Python). It loads in the built-in browser panel. |
 | check a deploy | `vt env prod payments-api` opens Argo CD, logs or the app from your URL patterns. You need no API token. |
@@ -55,6 +56,11 @@ back), add `VIPERTERM_VERSION`: `curl -fsSL …/install.sh | VIPERTERM_VERSION=0
 in `~/Library/Application Support/ViperTerm/` either way; an older version shows themes it does not know
 as *viper*.
 
+**Update from the app (0.9.0 and later):** the **↑ Update** button at the top right lights up when a new version
+is out. Click it to download, then click **Restart to update**. ViperTerm checks the download against GitHub's
+SHA-256 checksum and the app's signature, swaps the app and opens again with your tabs and folders. If the swap
+fails, the old version stays.
+
 **Or by hand:** download `ViperTerm-<version>-universal.dmg` from
 [Releases](https://github.com/nokibuzz/viperterm/releases) and drag ViperTerm to Applications.
 
@@ -78,7 +84,8 @@ The install script does this step for you. On a company Mac, check your IT polic
    [Environment links](#environment-links)).
 5. **Take a quiz.** Run `vt quiz` and pick a topic with keys 1–9.
 
-The first time, ViperTerm opens the [Guide](#guide) and offers to install the
+The first time, ViperTerm shows a short tour, which you can skip. After an update you see only what is new. Both are
+in the palette (*Welcome tour*, *What’s new*). ViperTerm also has a setup [Guide](#guide) (⇧⌘G) and offers to install the
 [Speedx](https://github.com/nokibuzz/speedx) agent skills (see [Agent skills](#agent-skills)).
 
 ## Keys
@@ -92,7 +99,9 @@ The first time, ViperTerm opens the [Guide](#guide) and offers to install the
 | ⇧⌘↩ | Zoom the pane to fill the tab; again to show the split. ⌃⌘= balances the splits. |
 | ⌘1…⌘9, ⇧⌘[ ⇧⌘] | Go to a tab |
 | ⌘W / ⇧⌘T | Close the pane (asks first if something is running) / reopen the last closed pane or tab (five minutes) |
-| ⌥⇧⌘← / ⌥⇧⌘→ | Move the tab left / right |
+| ⌥⇧⌘← / ⌥⇧⌘→ | Move the tab left / right (up / down when the tabs are on the side) |
+| ⇧⌘R | Rename the tab |
+| ⇧⌘B | Tabs on the side / on the top |
 | ⇧⌘P | Command palette: every action, themes, fun, recent folders, or type a web address |
 | ⌘P | Go to anything: every pane (the ones that need you first), Inbox cards, recent folders |
 | ⌘R | Search shell history. Enter types the command; you press Enter to run it. |
@@ -152,7 +161,23 @@ The tab name comes from what runs in it:
 - **A running command:** the command, skipping `cd` and `clear`. So `cd web && npm run dev` reads *npm run dev*.
 - **Nothing running:** the folder and its git branch.
 
-Double-click a tab to give it your own name. The name is kept with the session.
+Double-click a tab (or press ⇧⌘R) to give it your own name. Escape cancels; an empty name brings the automatic one
+back. The name is kept with the session.
+
+The tab's icon shows what says most about it, over all its panes. In this order:
+
+1. a coding agent;
+2. the tool that runs now: npm, git, Docker, Maven, Python, kubectl and more;
+3. the project in the folder: React, Next.js, Vue, Angular, Svelte, Java, Go, Rust, Python and more, read from files
+   such as `package.json` and `pom.xml`;
+4. the last tool you used, then git for a repository;
+5. the viper's eye, when nothing is clearer.
+
+The icon stays when you rename the tab. Most marks come from [Simple Icons](https://simpleicons.org) (CC0); the names
+and marks belong to their owners.
+
+Tabs are a list on the left; drag its edge to resize it. Press ⇧⌘B to move them to the top and back. The choice is
+saved as `"tabBar": "side"` (the default) or `"top"` in the settings file.
 
 To get *needs you* for permission prompts, let the agent notify the terminal:
 
@@ -503,6 +528,8 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   "fontFamily": "\"JetBrains Mono\", \"MesloLGS NF\", Menlo, monospace",
   "fontSize": 13,
   "theme": "graphite",
+  "tabBar": "side",
+  "checkUpdates": true,
   "backgroundArt": true,
   "shell": "/bin/zsh",
   "shellIntegration": true,
@@ -532,7 +559,9 @@ focus music file (pick it in ◎ Focus).
 
 ## Privacy and safety
 
-- **No telemetry, no accounts, no network calls of its own.** The browser panel loads only pages you open.
+- **No telemetry, no accounts.** The one network call of its own asks GitHub for the latest version, on start and
+  every six hours. Turn it off with *Check for updates automatically* in the palette (`"checkUpdates": false`).
+  The browser panel loads only pages you open.
   A search in its address bar goes to DuckDuckGo.
 - **Visible actions.** Agent and skill installs run in a tab you can see. `vt` actions need this shell's
   secret.
@@ -554,6 +583,9 @@ focus music file (pick it in ◎ Focus).
     `sleep 2`, git;
   - the shell assist loaded in a real zsh, and a suggestion from history appearing as you type;
   - tab names for a running command, an idle git folder and an agent with its topic;
+  - tab icons for a project, a running tool, git and the eye;
+  - the first-install tour and Skip, the news, and the update button finding a newer version;
+  - tabs on the top and on the side, the agent icon, and renaming a tab (Enter, Escape, empty name);
   - a stand-in agent detected as *working* and stopped with Ctrl+C (exit 130);
   - splits, a bell badge in a background pane, the *needs you* counter and ⌘J;
   - reopening a closed pane (⇧⌘T), zooming it to the full tab, going back to the pane before, and ⌘P;
@@ -587,7 +619,7 @@ focus music file (pick it in ◎ Focus).
 - Suggestions that know the current folder and the project (npm scripts, Maven goals), and a bash line editor
   with suggestions.
 - A settings screen and personal profiles.
-- Signed and notarized builds, auto-update.
+- Signed and notarized builds.
 - Confluence cards through Dev Inbox; a Linux build.
 
 ## Development

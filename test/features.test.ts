@@ -1,9 +1,14 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { onRedirect, onSettled, startAuthReturn } from '../src/shared/authReturn.js';
 import { expandLink, guessComponent, isDeployCommand, linksFor, normalizeEnvs, parseDeploy } from '../src/shared/envs.js';
 import { parseViperOsc } from '../src/shared/osc.js';
 import { findTopic, QUESTIONS, quizRound, TOPICS } from '../src/shared/quiz.js';
-import { cleanProgramTitle, findAgent, skillInstallCommand, skillPackName, tabTitle } from '../src/shared/tabs.js';
+import { findProject } from '../src/main/project.js';
+import { projectKind } from '../src/shared/project.js';
+import { AGENT_LAUNCHERS, cleanProgramTitle, commandIcon, findAgent, skillInstallCommand, skillPackName, tabIcon, tabTitle } from '../src/shared/tabs.js';
 import { newGame, step, turn } from '../src/shared/snake.js';
 import { AI_TOOLS, bookmarkGroups, findBookmark, LEARN_AGENTS, normalizeBookmarks } from '../src/shared/links.js';
 
@@ -130,6 +135,43 @@ describe('tab titles', () => {
   it('keeps a name you gave the tab, and ignores shell-theme titles', () => {
     expect(tabTitle({ custom: 'backend', agent: 'Codex', cwd: '/a/b' })).toEqual({ title: 'backend', detail: 'Codex' });
     expect(cleanProgramTitle('me@host: ~/src')).toBeUndefined();
+  });
+  it('picks the icon that says most: agent, running tool, project, last tool, git, the eye', () => {
+    const all = { agent: 'Claude Code', command: 'npm run dev', project: 'react', lastCommand: 'docker ps', repo: true } as const;
+    expect(tabIcon([all])).toBe('claude');
+    expect(tabIcon([{ ...all, agent: undefined }])).toBe('npm');
+    expect(tabIcon([{ ...all, agent: undefined, command: 'sleep 5' }])).toBe('react');
+    expect(tabIcon([{ lastCommand: 'docker ps', repo: true }])).toBe('docker');
+    expect(tabIcon([{ lastCommand: 'ls', repo: true }])).toBe('git');
+    expect(tabIcon([{ command: 'sleep 5' }])).toBe('eye');
+    expect(tabIcon([])).toBe('eye');
+    expect(new Set(AGENT_LAUNCHERS.map((a) => tabIcon([{ agent: a.name }])))).toEqual(new Set(['claude', 'codex', 'gemini', 'cursor', 'opencode', 'aider']));
+  });
+  it('looks at every pane of a split; the active one wins a tie', () => {
+    expect(tabIcon([{ project: 'react' }, { agent: 'Codex' }])).toBe('codex');
+    expect(tabIcon([{ command: 'git log' }, { command: 'npm test' }])).toBe('git');
+  });
+  it('reads the tool from a command line', () => {
+    expect(commandIcon('cd web && PORT=1 sudo ./mvnw test')).toBe('maven');
+    expect(commandIcon('/usr/bin/python3.12 app.py')).toBe('python');
+    expect(commandIcon('git log | less')).toBe('git');
+    expect(commandIcon('echo npm')).toBeUndefined();
+  });
+  it('recognizes the project from its files', () => {
+    expect(projectKind(['package.json', 'tsconfig.json'], '{"dependencies":{"react":"19"}}')).toBe('react');
+    expect(projectKind(['package.json'], '{"dependencies":{"react":"19","next":"16"}}')).toBe('nextjs');
+    expect(projectKind(['pom.xml', 'package.json'], '{}')).toBe('java');
+    expect(projectKind(['package.json'], 'not json')).toBe('node');
+    expect(projectKind(['notes.txt'])).toBeUndefined();
+  });
+  it('finds the project from a subfolder, up to the git root only', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'vt-'));
+    mkdirSync(join(root, 'repo/src/deep'), { recursive: true });
+    writeFileSync(join(root, 'pom.xml'), '');
+    expect(await findProject(join(root, 'repo/src/deep'), join(root, 'repo'), '/home')).toBeUndefined();
+    writeFileSync(join(root, 'repo/go.mod'), '');
+    expect(await findProject(join(root, 'repo/src/deep'), join(root, 'repo'), '/home')).toBe('go');
+    expect(await findProject(root, undefined, root)).toBeUndefined();
   });
 });
 

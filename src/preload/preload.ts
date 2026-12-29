@@ -24,6 +24,13 @@ const api: ViperApi & SmokeApi = {
 
   ptyCreate: (req) => ipcRenderer.invoke('pty:create', req),
   gitInfo: (cwd) => ipcRenderer.invoke('git:info', cwd),
+  welcome: () => ipcRenderer.invoke('welcome:get'),
+  welcomeSeen: () => ipcRenderer.send('welcome:seen'),
+  updateState: () => ipcRenderer.invoke('update:state'),
+  updateCheck: () => ipcRenderer.invoke('update:check'),
+  updateDownload: () => ipcRenderer.invoke('update:download'),
+  updateInstall: () => ipcRenderer.send('update:install'),
+  onUpdate: listen('update'),
   about: () => ipcRenderer.invoke('about'),
   agentsInstalled: () => ipcRenderer.invoke('agents:installed'),
   skillsMissing: (packs) => ipcRenderer.invoke('skills:missing', packs),

@@ -4,7 +4,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal, type IMarker } from '@xterm/xterm';
-import { tabTitle, type TabTitle } from '../shared/tabs.js';
+import { tabTitle, type IconInput, type TabTitle } from '../shared/tabs.js';
 import { agentOf, commandName, isShell, parseNotify, parseOsc133, parseOsc7, parseViperOsc, VIPER_OSC } from '../shared/osc.js';
 import type { GitInfo, PtyForeground, Settings } from '../shared/types.js';
 import { api } from './api.js';
@@ -378,6 +378,12 @@ export class TermPane {
   /** What the tab shows: the agent and its topic, the running command, or the folder and branch. */
   describe(custom?: string): TabTitle {
     return tabTitle({ custom, agent: this.agent, programTitle: this.title, command: this.runningCommand(), cwd: this.cwd, home: homeDir(), branch: this.git.branch });
+  }
+
+  /** What the tab's icon can come from. A command counts after half a second, so a quick one does not flash. */
+  iconInput(now = Date.now()): IconInput {
+    const brief = !!this.current && now - this.current.start < 500;
+    return { agent: this.agent, command: brief ? undefined : this.runningCommand(), project: this.git.project, lastCommand: this.last?.text, repo: !!this.git.branch };
   }
 
   /** Text the last finished command printed (between its start and the next prompt). */

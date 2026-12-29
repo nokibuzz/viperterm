@@ -14,6 +14,12 @@ export function startSmokeServer(): Promise<number> {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         res.end(`<!doctype html><title>${title}</title><body style="font:16px sans-serif;padding:24px">${body}</body>`);
       };
+      if (url.pathname === '/release') {
+        // A newer release, for the update button. The smoke run never downloads it.
+        const name = 'https://github.com/nokibuzz/viperterm/releases/download/v99.0.0/ViperTerm-99.0.0-universal.zip';
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ tag_name: 'v99.0.0', assets: [{ browser_download_url: name, digest: `sha256:${'0'.repeat(64)}`, size: 1 }] }));
+      }
       if (url.pathname.startsWith('/app/')) {
         if (!signedIn) {
           // Same-origin sign-in on 127.0.0.1, cross-origin SSO on localhost.
