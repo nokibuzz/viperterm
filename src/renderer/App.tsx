@@ -21,6 +21,7 @@ import { LayoutView } from './LayoutView.js';
 import { Palette, type PaletteItem } from './Palette.js';
 import { SidePanel, type ActivityEntry, type SideView } from './SidePanel.js';
 import snakeLogo from './assets/snake.png';
+import { ViperEye } from './TabIcon.js';
 import { STATUS_RANK, STATUS_TEXT, TabBar, type Tab } from './TabBar.js';
 import { settingsRef, Terminals, type CommandRecord, type TermPane } from './terminals.js';
 import { applyUiTheme } from './themes.js';
@@ -911,7 +912,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   return (
     <div className={`app ${sideOpen ? 'with-side' : ''}`}>
       <div className="titlebar">
-        <img className="logo" src={snakeLogo} alt="" draggable={false} />
+        <ViperEye className="logo" />
         {sideTabs ? (
           <div className="title-current">{activePane?.describe(activeTabObj?.name).title}</div>
         ) : (

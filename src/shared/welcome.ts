@@ -31,7 +31,7 @@ export const NEWS: News[] = [
     items: [
       { title: 'Tabs on the side', text: 'Your tabs are now a list on the left, with the topic and status of each. ⇧⌘B moves them back to the top.' },
       { title: 'Your own tab names', text: 'Double-click a tab or press ⇧⌘R. An empty name brings the automatic one back.' },
-      { title: 'An icon for each agent', text: 'Claude Code, Codex, Gemini CLI, Cursor Agent, opencode and Aider are recognized and get their own icon.' },
+      { title: 'Icons that follow your work', text: 'A tab shows the agent, the tool that runs (npm, git, Docker…) or the project (React, Java…). Otherwise the viper keeps an eye on it.' },
       { title: 'Update button', text: 'The button at the top right lights up when a new version is out. Click it to download, then restart.' },
     ],
   },

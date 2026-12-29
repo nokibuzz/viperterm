@@ -16,6 +16,7 @@ import { installSignIn } from './signin.js';
 import { loginEnv, userShell } from './env.js';
 import { InboxProcess } from './inbox.js';
 import { buildMenu } from './menu.js';
+import { findProject } from './project.js';
 import { PtyManager } from './pty.js';
 import { mergeSettings, readSettings, writeSettings } from './settings.js';
 import { assistEnv, installIntegration } from './shell.js';
@@ -277,7 +278,10 @@ function registerIpc(): void {
     if (r.ok) ptyOwners.set(req.id, e.sender.id);
     return r;
   });
-  handle('git:info', (_e, cwd: string) => gitInfo(cwd));
+  handle('git:info', async (_e, cwd: string): Promise<GitInfo> => {
+    const git = await gitInfo(cwd);
+    return { ...git, project: cwd ? await findProject(cwd, git.root, homedir()) : undefined };
+  });
   handle('agents:installed', () => {
     const dirs = (env().PATH ?? '').split(':').filter(Boolean);
     return AGENT_LAUNCHERS.map((a) => a.bin).filter((bin) => dirs.some((d) => existsSync(join(d, bin))));

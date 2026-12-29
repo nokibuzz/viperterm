@@ -21,7 +21,7 @@ keeps all of that next to your shell:
 | You want to… | In ViperTerm |
 |---|---|
 | know which agent needs you | Each tab says **Claude Code · Fix login redirect** and turns red when the agent rings for you (a permission prompt, for example). |
-| see what a tab is doing | Tabs show the agent and its topic, the running command (`npm run dev`), or the folder and git branch, with an icon for each agent. Double-click a tab to rename it. |
+| see what a tab is doing | Tabs show the agent and its topic, the running command (`npm run dev`), or the folder and git branch, with an icon for the agent, tool or project. Double-click a tab to rename it. |
 | see many tabs at once | Tabs are a list on the left, with the name, topic and status of each. ⇧⌘B moves them to the top. |
 | start an agent | **✦ agent** in the tab bar, ⇧⌘N or `vt agent codex` opens a new tab in the same folder. |
 | open a link without leaving the terminal | ⌘+click, `vt open <url>`, or any tool that opens a browser (`gh`, `vite`, Python). It loads in the built-in browser panel. |
@@ -164,9 +164,20 @@ The tab name comes from what runs in it:
 Double-click a tab (or press ⇧⌘R) to give it your own name. Escape cancels; an empty name brings the automatic one
 back. The name is kept with the session.
 
-Each agent has its own icon, which stays when you rename the tab. Other tabs show a running command or a plain
-shell. Tabs are a list on the left; drag its edge to resize it. Press ⇧⌘B to move them to the top and back. The
-choice is saved as `"tabBar": "side"` (the default) or `"top"` in the settings file.
+The tab's icon shows what says most about it, over all its panes. In this order:
+
+1. a coding agent;
+2. the tool that runs now: npm, git, Docker, Maven, Python, kubectl and more;
+3. the project in the folder: React, Next.js, Vue, Angular, Svelte, Java, Go, Rust, Python and more, read from files
+   such as `package.json` and `pom.xml`;
+4. the last tool you used, then git for a repository;
+5. the viper's eye, when nothing is clearer.
+
+The icon stays when you rename the tab. Most marks come from [Simple Icons](https://simpleicons.org) (CC0); the names
+and marks belong to their owners.
+
+Tabs are a list on the left; drag its edge to resize it. Press ⇧⌘B to move them to the top and back. The choice is
+saved as `"tabBar": "side"` (the default) or `"top"` in the settings file.
 
 To get *needs you* for permission prompts, let the agent notify the terminal:
 
@@ -572,6 +583,7 @@ focus music file (pick it in ◎ Focus).
     `sleep 2`, git;
   - the shell assist loaded in a real zsh, and a suggestion from history appearing as you type;
   - tab names for a running command, an idle git folder and an agent with its topic;
+  - tab icons for a project, a running tool, git and the eye;
   - the first-install tour and Skip, the news, and the update button finding a newer version;
   - tabs on the top and on the side, the agent icon, and renaming a tab (Enter, Escape, empty name);
   - a stand-in agent detected as *working* and stopped with Ctrl+C (exit 130);

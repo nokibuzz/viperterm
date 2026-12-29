@@ -3,7 +3,7 @@
 import { DEFAULT_VIPI, type VipiSettings } from './vipi.js';
 import { DEFAULT_ENVS, type EnvSettings } from './envs.js';
 import { DEFAULT_BOOKMARKS, type BookmarkSettings } from './links.js';
-import { DEFAULT_SKILL_PACKS } from './tabs.js';
+import { DEFAULT_SKILL_PACKS, type TabIconId } from './tabs.js';
 import type { StoredProfile } from './profiles.js';
 import type { UpdateState } from './update.js';
 import type { Welcome } from './welcome.js';
@@ -177,6 +177,8 @@ export interface GitInfo {
   branch?: string;
   /** Changed files (staged, unstaged and untracked). */
   dirty?: number;
+  /** The kind of project (React, Java…), also outside git. */
+  project?: TabIconId;
 }
 
 export interface PtyCreate {

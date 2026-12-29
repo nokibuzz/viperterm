@@ -3,7 +3,7 @@ import { paneIds } from '../shared/layout.js';
 import { tabIcon } from '../shared/tabs.js';
 import type { LayoutNode } from '../shared/types.js';
 import { api } from './api.js';
-import { TabIcon } from './TabIcon.js';
+import { iconColor, TabIcon } from './TabIcon.js';
 import type { PaneStatus, TermPane, Terminals } from './terminals.js';
 
 export interface Tab {
@@ -69,6 +69,7 @@ export function TabBar(props: {
     const panes = paneIds(t.layout).map((id) => terminals.get(id)).filter(Boolean) as TermPane[];
     const status = panes.map((p) => p.status()).sort((a, b) => STATUS_RANK.indexOf(a) - STATUS_RANK.indexOf(b))[0] ?? 'idle';
     const pane = terminals.get(t.active);
+    const icon = tabIcon((pane ? [pane, ...panes.filter((p) => p !== pane)] : panes).map((p) => p.iconInput()));
     const d = pane?.describe(t.name) ?? { title: t.name ?? 'shell' };
     const tip = [d.title, d.detail, pane?.cwd?.replace(api.home, '~'), STATUS_TEXT[status]].filter(Boolean).join(' · ');
     return (
@@ -79,9 +80,10 @@ export function TabBar(props: {
         onDoubleClick={() => setRenaming(t.id)}
         title={`${tip}\nDouble-click to rename (⇧⌘R)`}
         data-tab-title={d.title}
+        style={{ '--tint': iconColor(icon) } as React.CSSProperties}
       >
         <span className="tab-badge">
-          <TabIcon icon={tabIcon({ agent: pane?.agent, command: pane?.runningCommand() })} />
+          <TabIcon icon={icon} />
           <span className={`dot ${status}`} />
         </span>
         {renaming === t.id ? (

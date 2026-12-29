@@ -519,6 +519,40 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('git branch and changed files in the footer', git, p.git);
     check('idle tab title: folder and git branch', await until(() => tabTitle().title === 'vtsmoke-repo' && tabTitle().detail === p.git.branch, 3000), tabTitle());
 
+    // Icons follow the work: the project, the running tool, git, and the eye when nothing is clear.
+    const icon = () => document.querySelector('.tab.active [data-tab-icon]')?.getAttribute('data-tab-icon');
+    check('a plain git folder has the git icon', await until(() => icon() === 'git', 3000), icon());
+    await run(`rm -rf /tmp/vtsmoke-icons && mkdir -p /tmp/vtsmoke-icons/{shop-web,orders-api,notes,bin} && echo '{"dependencies":{"react":"19"}}' > /tmp/vtsmoke-icons/shop-web/package.json && touch /tmp/vtsmoke-icons/orders-api/pom.xml && printf '#!/bin/sh\\nsleep 3\\n' > /tmp/vtsmoke-icons/bin/npm && chmod +x /tmp/vtsmoke-icons/bin/npm`);
+    await run('cd /tmp/vtsmoke-icons/shop-web');
+    check('a React project has the React icon', await until(() => icon() === 'react', 3000), icon());
+    const beforeNpm = p.last;
+    api.ptyWrite(p.id, '/tmp/vtsmoke-icons/bin/npm run dev\r');
+    check('a running npm command has the npm icon', await until(() => icon() === 'npm', 2800), icon());
+    await until(() => p.last !== beforeNpm, 6000);
+    check('the React icon comes back after it', await until(() => icon() === 'react', 2000), icon());
+    const extra: string[] = [];
+    for (const [cmd, want] of [['cd /tmp/vtsmoke-icons/orders-api', 'java'], ['cd /tmp/vtsmoke-icons/notes', 'eye'], ['cd /tmp/vtsmoke-icons/notes; docker --version >/dev/null 2>&1', 'docker']]) {
+      const known = new Set(ctx().terminals.all().map((x) => x.id));
+      ctx().actions.current('new-tab');
+      const q = await until(() => ctx().terminals.all().find((x) => !known.has(x.id) && x.prompts.length > 0), 15000);
+      if (!q) break;
+      extra.push(q.id);
+      api.ptyWrite(q.id, `${cmd}\r`);
+      check(`icon: ${want}`, await until(() => icon() === want && q.last, 4000), icon());
+    }
+    await api.smokeShot('icons-side');
+    ctx().actions.current('toggle-tab-bar');
+    await until(() => document.querySelector('.titlebar .tab'), 2000);
+    await sleep(300);
+    await api.smokeShot('icons-top');
+    ctx().actions.current('toggle-tab-bar');
+    for (let n = 0; n < extra.length; n++) {
+      ctx().actions.current('close');
+      await sleep(300);
+    }
+    await until(() => ctx().getTabs().length === 1, 3000);
+    await run('cd /tmp/vtsmoke-repo');
+
     // A fake coding agent: a script named claude that keeps printing.
     // It sets a window title the way Claude Code does (a spinner and the topic).
     await run(`mkdir -p /tmp/vtsmoke-bin && printf '%s\\n' '#!/bin/sh' 'printf "\\033]2;✳ Fix login redirect\\007"' 'while true; do echo thinking; sleep 0.3; done' > /tmp/vtsmoke-bin/claude && chmod +x /tmp/vtsmoke-bin/claude`);

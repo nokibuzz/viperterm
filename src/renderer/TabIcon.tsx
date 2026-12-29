@@ -1,33 +1,35 @@
 import type { TabIconId } from '../shared/tabs.js';
+import eye from './assets/eye.png';
+import { MARKS } from './marks.js';
 
-const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
-const rays = Array.from({ length: 10 }, (_, i) => {
-  const a = (i * Math.PI) / 5;
-  const at = (r: number) => `${(8 + r * Math.sin(a)).toFixed(2)} ${(8 - r * Math.cos(a)).toFixed(2)}`;
-  return `M${at(1.4)}L${at(i % 2 ? 5.6 : 6.6)}`;
-}).join('');
+const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 
-/** Simple glyphs drawn for ViperTerm (not the vendors' logos), so an agent is recognizable at a glance. */
-const GLYPHS: Record<TabIconId, React.ReactNode> = {
-  claude: <path d={rays} {...stroke} />,
-  codex: (
-    <>
-      <path d="M8 1.6l5.5 3.2v6.4L8 14.4l-5.5-3.2V4.8z" {...stroke} />
-      <path d="M5.6 6.2L7.4 8l-1.8 1.8M8.8 10h2" {...stroke} />
-    </>
-  ),
-  gemini: <path d="M8 1c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7z" fill="currentColor" />,
-  cursor: <path d="M3 2.2l10.4 5.2-4.6 1.4-1.9 4.6z" fill="currentColor" />,
-  opencode: <path d="M5.5 2.5h-3v11h3M10.5 2.5h3v11h-3M8 6v4" {...stroke} />,
-  aider: <path d="M3 13.5L8 2.5l5 11M5 9.6h6" {...stroke} />,
-  command: <path d="M5 3.2l7.5 4.8L5 12.8z" {...stroke} />,
-  shell: <path d="M3 4l4 4-4 4M8.5 12H13" {...stroke} />,
+/** Drawn for ViperTerm, where Simple Icons has no mark. */
+const DRAWN: Partial<Record<TabIconId, { color: string; node: React.ReactNode }>> = {
+  codex: { color: '#10a37f', node: <path d="M12 2.4l8.3 4.8v9.6L12 21.6l-8.3-4.8V7.2zM8.4 9.3l2.7 2.7-2.7 2.7M13.2 15h3" {...stroke} /> },
+  aider: { color: '#3fae5a', node: <path d="M4.5 20.3L12 3.8l7.5 16.5M7.5 14.4h9" {...stroke} /> },
+  java: { color: '#e8833a', node: <path d="M4 11h12.5v5a4.5 4.5 0 0 1-4.5 4.5H8.5A4.5 4.5 0 0 1 4 16zM16.5 12.5h1.3a2.4 2.4 0 0 1 0 4.8h-1.5M8 2.5c-1.5 2 1.5 3 0 5M12.5 2.5c-1.5 2 1.5 3 0 5" {...stroke} strokeWidth={2} /> },
 };
 
-export function TabIcon({ icon }: { icon: TabIconId }) {
+/** The color of a tab's icon: it also tints the tab on the side. */
+export const iconColor = (icon: TabIconId): string => DRAWN[icon]?.color ?? MARKS[icon]?.color ?? 'var(--accent)';
+
+/** The viper's eye, fading into whatever is behind it. */
+export function ViperEye({ className = '' }: { className?: string }) {
   return (
-    <svg className={`tab-icon ${icon}`} viewBox="0 0 16 16" aria-hidden="true" data-tab-icon={icon}>
-      {GLYPHS[icon]}
+    <span className={`viper-eye ${className}`} aria-hidden="true">
+      <i style={{ backgroundImage: `url(${eye})` }} />
+    </span>
+  );
+}
+
+export function TabIcon({ icon }: { icon: TabIconId }) {
+  const drawn = DRAWN[icon];
+  const mark = MARKS[icon];
+  if (!drawn && !mark) return <span className="tab-icon eye" data-tab-icon={icon}><ViperEye /></span>;
+  return (
+    <svg className="tab-icon" style={{ color: iconColor(icon) }} viewBox="0 0 24 24" aria-hidden="true" data-tab-icon={icon}>
+      {drawn ? drawn.node : <path d={mark!.d} fill="currentColor" />}
     </svg>
   );
 }
