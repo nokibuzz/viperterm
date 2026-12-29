@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, Notification, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -8,6 +8,8 @@ import { AGENT_LAUNCHERS, isSkillPack, skillPackName } from '../shared/tabs.js';
 import { hostMatches } from '../shared/links.js';
 import type { Bounds, GitInfo, InboxEvent, InboxStatus, InstalledBrowser, PtyCreate, SavedSession, Settings, TaskInput, TaskOp } from '../shared/types.js';
 import { MUSIC_EXTENSIONS } from '../shared/types.js';
+import { RELEASE_FEED } from '../shared/update.js';
+import { welcomeFor, type AppState, type Welcome } from '../shared/welcome.js';
 import { SideBrowser } from './browser.js';
 import { adoptTrack, FocusPlayer, trackTitle } from './focus.js';
 import { installSignIn } from './signin.js';
@@ -18,6 +20,7 @@ import { PtyManager } from './pty.js';
 import { mergeSettings, readSettings, writeSettings } from './settings.js';
 import { assistEnv, installIntegration } from './shell.js';
 import { startSmokeServer } from './smoke.js';
+import { Updater } from './updater.js';
 
 app.setName('ViperTerm');
 const SMOKE = process.env.VIPERTERM_SMOKE;
@@ -31,6 +34,7 @@ const dataDir = () => app.getPath('userData');
 const settingsFile = () => join(dataDir(), 'settings.json');
 const sessionFile = () => join(dataDir(), 'session.json');
 const historyFile = () => join(dataDir(), 'history.json');
+const stateFile = () => join(dataDir(), 'state.json');
 const integrationDir = () => join(dataDir(), 'shell');
 
 let settings: Settings;
@@ -190,6 +194,39 @@ function shellHistory(): string[] {
 let appHistory: string[] = [];
 let historyTimer: NodeJS.Timeout | undefined;
 
+let welcome: Welcome | undefined;
+/** Decided once, before this run writes any file: is it the first start here, or the first one of a new version? */
+function initWelcome(): void {
+  const state = readJson<AppState>(stateFile());
+  const used = [settingsFile(), sessionFile(), historyFile()].some((f) => existsSync(f));
+  welcome = SMOKE ? { kind: 'tour' } : welcomeFor(state, used, app.getVersion());
+  if (welcome?.kind === 'tour') writeState({ version: app.getVersion(), tour: 'pending' });
+  else if (!welcome) writeState({ version: app.getVersion() });
+}
+function writeState(s: AppState): void {
+  mkdirSync(dataDir(), { recursive: true });
+  writeFileSync(stateFile(), JSON.stringify(s));
+}
+
+let updater: Updater;
+function initUpdater(): void {
+  updater = new Updater({
+    version: app.getVersion(),
+    feed: SMOKE ? `http://127.0.0.1:${smokePort}/release` : RELEASE_FEED,
+    exe: app.getPath('exe'),
+    packaged: app.isPackaged,
+    fetch: (url, init) => net.fetch(url, init),
+    changed: (s) => broadcast('update', s),
+    quit: () => app.quit(),
+  });
+  if (SMOKE) return;
+  const auto = () => {
+    if (settings.checkUpdates) void updater.check(true);
+  };
+  setTimeout(auto, 5000);
+  setInterval(auto, 6 * 3600_000);
+}
+
 function registerIpc(): void {
   const handle = <T extends unknown[], R>(ch: string, fn: (e: IpcMainInvokeEvent, ...a: T) => R) => ipcMain.handle(ch, (e, ...a) => fn(e, ...(a as T)));
   const on = <T extends unknown[]>(ch: string, fn: (e: IpcMainEvent, ...a: T) => void) => ipcMain.on(ch, (e, ...a) => fn(e, ...(a as T)));
@@ -250,6 +287,16 @@ function registerIpc(): void {
     const home = SMOKE ? join(SMOKE, 'home') : env().HOME || homedir();
     return packs.filter(isSkillPack).filter((p) => !['.claude', '.agents'].some((d) => existsSync(join(home, d, 'skills', skillPackName(p), 'SKILL.md'))));
   });
+  handle('welcome:get', () => {
+    const w = welcome;
+    welcome = undefined;
+    return w;
+  });
+  on('welcome:seen', () => writeState({ version: app.getVersion() }));
+  handle('update:state', () => updater.state);
+  handle('update:check', () => updater.check());
+  handle('update:download', () => updater.download());
+  on('update:install', () => updater.install());
   handle('about', () => ({ version: app.getVersion(), arch: process.arch, rosetta: app.runningUnderARM64Translation, electron: process.versions.electron }));
   on('pty:write', (_e, id: string, data: string) => ptys.write(id, data));
   on('pty:resize', (_e, id: string, cols: number, rows: number) => ptys.resize(id, cols, rows));
@@ -504,11 +551,13 @@ function openSettings(): void {
 
 app.whenReady().then(async () => {
   if (SMOKE) smokePort = await startSmokeServer();
+  initWelcome();
   settings = readSettings(settingsFile());
   // Company sign-in for the browser panel's session: Entra device SSO, Kerberos, certificates.
   signIn = installSignIn(session.fromPartition('persist:viperterm-browser'), { entraEnabled: () => settings.browser.entraSso, integratedAuth: () => settings.browser.integratedAuth });
   installIntegration(integrationDir(), join(__dirname, '..', 'shell'));
   appHistory = readJson<string[]>(historyFile()) ?? [];
+  initUpdater();
   registerIpc();
   watchSettings();
   syncInbox();
@@ -527,6 +576,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  updater?.cleanup();
   focusPlayer.stop();
   stopWatchingInbox?.();
   inbox.stop();

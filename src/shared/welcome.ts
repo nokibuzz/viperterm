@@ -1,0 +1,43 @@
+import { compareVersions } from './update.js';
+
+/** What the first window shows on start: the tour (first install), the news (after an update) or nothing. */
+export type Welcome = { kind: 'tour' } | { kind: 'news'; from: string };
+
+/** Kept in state.json. `tour` stays pending until you finish or skip it. */
+export interface AppState {
+  version?: string;
+  tour?: 'pending';
+}
+
+/** The last version without state.json. */
+const BEFORE_STATE = '0.8.2';
+
+/** `used`: ViperTerm ran on this Mac before (it left a session, settings or history). */
+export function welcomeFor(state: AppState | undefined, used: boolean, current: string): Welcome | undefined {
+  if (state?.tour === 'pending' || (!state && !used)) return { kind: 'tour' };
+  const from = state?.version ?? BEFORE_STATE;
+  return newsSince(from, current).length ? { kind: 'news', from } : undefined;
+}
+
+export interface News {
+  version: string;
+  items: { title: string; text: string }[];
+}
+
+/** Newest first. Add an entry for each release that has something to show. */
+export const NEWS: News[] = [
+  {
+    version: '0.9.0',
+    items: [
+      { title: 'Tabs on the side', text: 'Your tabs are now a list on the left, with the topic and status of each. ⇧⌘B moves them back to the top.' },
+      { title: 'Your own tab names', text: 'Double-click a tab or press ⇧⌘R. An empty name brings the automatic one back.' },
+      { title: 'An icon for each agent', text: 'Claude Code, Codex, Gemini CLI, Cursor Agent, opencode and Aider are recognized and get their own icon.' },
+      { title: 'Update button', text: 'The button at the top right lights up when a new version is out. Click it to download, then restart.' },
+    ],
+  },
+];
+
+/** News after `from`, up to `current`. */
+export function newsSince(from: string, current: string, all: News[] = NEWS): News[] {
+  return all.filter((n) => compareVersions(n.version, from) > 0 && compareVersions(n.version, current) <= 0);
+}

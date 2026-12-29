@@ -25,6 +25,8 @@ export function mergeSettings(base: Settings, patch: Partial<Settings>): Setting
   const out: Settings = { ...base, ...patch, devInbox: { ...base.devInbox, ...(patch.devInbox ?? {}) } };
   if (typeof out.fontSize !== 'number' || out.fontSize < 6 || out.fontSize > 48) out.fontSize = base.fontSize;
   if (!THEME_NAMES.includes(out.theme)) out.theme = base.theme;
+  if (out.tabBar !== 'top' && out.tabBar !== 'side') out.tabBar = base.tabBar;
+  if (typeof out.checkUpdates !== 'boolean') out.checkUpdates = base.checkUpdates;
   out.environments = normalizeEnvs({ ...base.environments, ...(patch.environments ?? {}) } as never);
   if (out.links !== 'browser' && out.links !== 'external') out.links = base.links;
   if (typeof out.browserEnv !== 'boolean') out.browserEnv = base.browserEnv;

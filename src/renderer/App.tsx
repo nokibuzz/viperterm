@@ -21,24 +21,16 @@ import { LayoutView } from './LayoutView.js';
 import { Palette, type PaletteItem } from './Palette.js';
 import { SidePanel, type ActivityEntry, type SideView } from './SidePanel.js';
 import snakeLogo from './assets/snake.png';
-import { settingsRef, Terminals, type CommandRecord, type PaneStatus, type TermPane } from './terminals.js';
+import { STATUS_RANK, STATUS_TEXT, TabBar, type Tab } from './TabBar.js';
+import { settingsRef, Terminals, type CommandRecord, type TermPane } from './terminals.js';
 import { applyUiTheme } from './themes.js';
-
-interface Tab {
-  id: string;
-  layout: LayoutNode;
-  active: string;
-  /** A name you gave the tab (double-click it). */
-  name?: string;
-  /** The pane that fills the tab for now (⇧⌘↩); the split comes back when you press it again. */
-  zoomed?: string;
-}
+import { UpdateButton } from './UpdateButton.js';
+import { WelcomeCard } from './Welcome.js';
+import type { UpdateState } from '../shared/update.js';
+import type { Welcome } from '../shared/welcome.js';
 
 let seq = 0;
 const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(seq++).toString(36)}`;
-
-const STATUS_RANK: PaneStatus[] = ['attention', 'your-turn', 'failed', 'working', 'running', 'done', 'idle', 'exited'];
-const STATUS_TEXT: Record<PaneStatus, string> = { attention: 'needs you', 'your-turn': 'your turn', failed: 'failed', working: 'working', running: 'running', done: 'done', idle: '', exited: 'exited' };
 
 export function App({ initialSettings }: { initialSettings: Settings }) {
   const [settings, setSettings] = useState(initialSettings);
@@ -70,6 +62,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   const [skillsOffer, setSkillsOffer] = useState<string[]>();
   const [renaming, setRenaming] = useState<string>();
   const [skillsMissing, setSkillsMissing] = useState<string[]>();
+  const [welcome, setWelcome] = useState<Welcome>();
+  const [update, setUpdate] = useState<UpdateState>({ current: '', status: 'idle' });
   const [toast, setToast] = useState<string>();
   const [about, setAbout] = useState<{ version: string; arch: string; rosetta: boolean; electron: string }>();
   const [deployOffer, setDeployOffer] = useState<{ cmd: string; env?: string; component?: string; links: ResolvedLink[] }>();
@@ -259,9 +253,9 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     setSide('browser');
     api.browserNavigate(url);
   }, []);
-  const flash = (text: string) => {
+  const flash = (text: string, ms = 1800) => {
     setToast(text);
-    setTimeout(() => setToast((t) => (t === text ? undefined : t)), 1800);
+    setTimeout(() => setToast((t) => (t === text ? undefined : t)), ms);
   };
   useEffect(() => {
     const onToast = (e: Event) => flash(String((e as CustomEvent).detail));
@@ -548,11 +542,11 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
 
   // ---- focus the active pane, clear its badges ----
   useEffect(() => {
-    if (!activePane || palette || findFor || game) return;
+    if (!activePane || palette || findFor || game || renaming || welcome) return;
     activePane.seen();
     const h = setTimeout(() => activePane.focus(), 0);
     return () => clearTimeout(h);
-  }, [activePane, palette, findFor, side, game]);
+  }, [activePane, palette, findFor, side, game, renaming, welcome]);
 
   useEffect(() => {
     const on = () => setFocused(true);
@@ -596,12 +590,31 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   useEffect(() => {
     void api.skillsMissing(settings.skillPacks).then(setSkillsMissing);
   }, [settings.skillPacks, side]);
-  // First start: open the Guide once.
+  // First install: the tour. First start of a new version: only its news.
   useEffect(() => {
-    if (localStorage.getItem('guide-seen') || api.smoke) return;
-    localStorage.setItem('guide-seen', '1');
-    setSide('guide');
+    if (api.smokeDemo) return;
+    void api.welcome().then((w) => w && setWelcome(w));
   }, []);
+  const closeWelcome = useCallback(() => {
+    api.welcomeSeen();
+    setWelcome(undefined);
+  }, []);
+  useEffect(() => {
+    void api.updateState().then(setUpdate);
+    return api.onUpdate(setUpdate);
+  }, []);
+  /** The update button: check, then download, then restart. */
+  const updateStep = async () => {
+    if (update.status === 'ready') {
+      const running = terminals.all().filter((p) => p.busy()).map((p) => p.label());
+      const stops = running.length ? `This stops: ${running.join(', ')}.` : 'Anything still running in other windows stops.';
+      if (window.confirm(`Restart ViperTerm to use ${update.latest}?\n\n${stops} Your tabs and folders come back.`)) api.updateInstall();
+      return;
+    }
+    const s = await (update.status === 'available' ? api.updateDownload() : api.updateCheck());
+    if (s.status === 'latest') flash(`ViperTerm ${s.current} is the latest version`);
+    if (s.status === 'error') flash(s.error ?? 'Update failed', 6000);
+  };
   useEffect(() => {
     if (!settings.skillPacks.length || localStorage.getItem('skills-offer') === 'never' || sessionStorage.getItem('skills-offer')) return;
     void api.skillsMissing(settings.skillPacks).then((missing) => setSkillsOffer(missing.length ? missing : undefined));
@@ -656,6 +669,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   // ---- menu actions ----
   const fontSize = (delta: number | 'reset') => saveSettings({ fontSize: delta === 'reset' ? 13 : Math.min(32, Math.max(8, settings.fontSize + delta)) });
   const toggleSide = (v: SideView) => setSide((s) => (s === v ? undefined : v));
+  const toggleTabBar = () => saveSettings({ tabBar: settings.tabBar === 'side' ? 'top' : 'side' });
+  const renameTab = () => setRenaming(tabsRef.current[activeRef.current]?.id);
   const openHistory = () => {
     void api.history().then(setHistory);
     setPalette('history');
@@ -744,6 +759,12 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         return moveTab(-1);
       case 'move-tab-right':
         return moveTab(1);
+      case 'rename-tab':
+        return renameTab();
+      case 'check-updates':
+        return void updateStep();
+      case 'toggle-tab-bar':
+        return toggleTabBar();
       case 'pane-back':
         return goTrail(-1);
       case 'pane-forward':
@@ -785,6 +806,12 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     { id: 'pane-forward', label: 'Forward to the next pane you used', hint: '⌥⌘]', run: () => goTrail(1) },
     { id: 'move-tab-left', label: 'Move tab left', hint: '⌥⇧⌘←', run: () => moveTab(-1) },
     { id: 'move-tab-right', label: 'Move tab right', hint: '⌥⇧⌘→', run: () => moveTab(1) },
+    { id: 'rename-tab', label: 'Rename tab', hint: '⇧⌘R', run: renameTab },
+    { id: 'tab-bar', label: `Tabs: ${settings.tabBar === 'side' ? 'on the side → move to the top' : 'on the top → move to the side'}`, hint: '⇧⌘B', run: toggleTabBar },
+    { id: 'update', label: update.status === 'available' ? `Update to ViperTerm ${update.latest}` : update.status === 'ready' ? `Restart to use ViperTerm ${update.latest}` : 'Check for updates', run: () => void updateStep() },
+    { id: 'auto-update', label: `Check for updates automatically: ${settings.checkUpdates ? 'on → turn off' : 'off → turn on'}`, run: () => saveSettings({ checkUpdates: !settings.checkUpdates }) },
+    { id: 'tour', label: 'Welcome tour', run: () => setWelcome({ kind: 'tour' }) },
+    { id: 'news', label: 'What’s new in ViperTerm', run: () => setWelcome({ kind: 'news', from: '0.0.0' }) },
     { id: 'di-toggle', label: inboxEnabled ? 'Disable Dev Inbox' : 'Enable Dev Inbox', run: () => saveSettings({ devInbox: { enabled: !inboxEnabled } }) },
     ...(inboxEnabled ? [
       { id: 'di-full', label: 'Dev Inbox: open the full inbox in a tab', run: () => runInTab(inboxCommand ?? 'dev-inbox') },
@@ -865,78 +892,38 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   }, []);
 
   const sideOpen = !!side;
+  const sideTabs = settings.tabBar === 'side';
+  const tabBar = (
+    <TabBar
+      side={sideTabs}
+      tabs={tabs}
+      activeTab={activeTab}
+      terminals={terminals}
+      renaming={renaming}
+      setRenaming={setRenaming}
+      onSelect={setActiveTab}
+      onRename={(id, name) => setTabs((ts) => ts.map((x) => (x.id === id ? { ...x, name } : x)))}
+      onClose={closeTab}
+      onNew={() => newTab()}
+      onNewAgent={() => setPalette('agents')}
+    />
+  );
   return (
     <div className={`app ${sideOpen ? 'with-side' : ''}`}>
       <div className="titlebar">
         <img className="logo" src={snakeLogo} alt="" draggable={false} />
-        <div className="tabs">
-          {tabs.map((t, i) => {
-            const panes = paneIds(t.layout).map((id) => terminals.get(id)).filter(Boolean) as TermPane[];
-            const status = panes.map((p) => p.status()).sort((a, b) => STATUS_RANK.indexOf(a) - STATUS_RANK.indexOf(b))[0] ?? 'idle';
-            const pane = terminals.get(t.active);
-            const d = pane?.describe(t.name) ?? { title: t.name ?? 'shell' };
-            const tip = [d.title, d.detail, pane?.cwd?.replace(api.home, '~'), STATUS_TEXT[status]].filter(Boolean).join(' · ');
-            return (
-              <div
-                key={t.id}
-                className={`tab ${i === activeTab ? 'active' : ''} ${status}`}
-                onMouseDown={() => setActiveTab(i)}
-                onDoubleClick={() => setRenaming(t.id)}
-                title={`${tip}\nDouble-click to rename`}
-                data-tab-title={d.title}
-              >
-                <span className={`dot ${status}`} />
-                {renaming === t.id ? (
-                  <input
-                    className="tab-rename"
-                    autoFocus
-                    defaultValue={t.name ?? ''}
-                    placeholder={pane?.describe().title ?? 'name'}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onKeyDown={(e) => {
-                      e.stopPropagation();
-                      if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
-                      if (e.key === 'Escape') (e.target as HTMLInputElement).value = t.name ?? '';
-                    }}
-                    onBlur={(e) => {
-                      const name = e.target.value.trim() || undefined;
-                      setTabs((ts) => ts.map((x) => (x.id === t.id ? { ...x, name } : x)));
-                      setRenaming(undefined);
-                    }}
-                  />
-                ) : (
-                  <span className="tab-label">
-                    {d.title}
-                    {d.detail && <span className="tab-detail">{d.detail}</span>}
-                  </span>
-                )}
-                {panes.length > 1 && <span className="tab-count" title={t.zoomed ? 'One pane fills the tab: ⇧⌘↩ shows the split again' : undefined}>{t.zoomed ? `⤢ ${panes.length}` : panes.length}</span>}
-                <button
-                  className="tab-close"
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onClick={() => {
-                    if (panes.some((p) => p.busy()) && !window.confirm(`Close this tab? Something is still running.`)) return;
-                    closeTab(i);
-                  }}
-                >
-                  ×
-                </button>
-              </div>
-            );
-          })}
-          <button className="tab-new" onClick={() => newTab()} title="New tab (⌘T)">
-            +
-          </button>
-          <button className="tab-agent" onClick={() => setPalette('agents')} title="New agent tab: Claude Code, Codex… (⇧⌘N)">
-            ✦ agent
-          </button>
-        </div>
+        {sideTabs ? (
+          <div className="title-current">{activePane?.describe(activeTabObj?.name).title}</div>
+        ) : (
+          tabBar
+        )}
         <div className="title-actions">
           {attentionCount + yourTurnCount > 0 && (
             <button className={`needs-chip ${attentionCount ? 'bad' : ''}`} onClick={nextAttention} title="Jump to the next tab that needs you (⌘J)" data-needs-chip>
               {attentionCount ? `${attentionCount} needs you` : `${yourTurnCount} your turn`} · ⌘J
             </button>
           )}
+          <UpdateButton state={update} onClick={() => void updateStep()} />
           <FocusMode
             settings={settings.focus}
             inboxEnabled={inboxEnabled}
@@ -959,6 +946,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         </div>
       </div>
       <div className="main">
+        {sideTabs && tabBar}
         <div className="workspace">
           {settings.vipi.enabled && activeTabObj && (() => {
             const panes = paneIds(activeTabObj.layout).map((pid) => terminals.get(pid)).filter(Boolean) as TermPane[];
@@ -1008,7 +996,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
             openCard={openCard}
             focusSession={focusSession}
             browser={browser}
-            browserCovered={!!palette || !!game}
+            browserCovered={!!palette || !!game || !!welcome}
             activity={activity}
             showCommand={showCommand}
             envs={envs}
@@ -1053,7 +1041,10 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           onClose={() => setPalette(undefined)}
         />
       )}
-      {skillsOffer && (
+      {welcome && (
+        <WelcomeCard key={welcome.kind} welcome={welcome} version={update.current} tabBar={settings.tabBar} setTabBar={(tabBar) => saveSettings({ tabBar })} onClose={closeWelcome} openGuide={() => setSide('guide')} />
+      )}
+      {skillsOffer && !welcome && (
         <div className="deploy-offer skills-offer" data-skills-offer>
           <header>
             <span>🐍 Agent skills</span>

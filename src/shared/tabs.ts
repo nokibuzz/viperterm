@@ -58,6 +58,16 @@ export function tabTitle(i: TabInput): TabTitle {
   return { title: cleanProgramTitle(i.programTitle) ?? 'shell' };
 }
 
+export type TabIconId = 'claude' | 'codex' | 'gemini' | 'cursor' | 'opencode' | 'aider' | 'command' | 'shell';
+
+const AGENT_ICONS: Record<string, TabIconId> = { 'Claude Code': 'claude', Codex: 'codex', 'Gemini CLI': 'gemini', 'Cursor Agent': 'cursor', opencode: 'opencode', Aider: 'aider' };
+
+/** The icon follows what runs in the tab, also when you gave the tab your own name. */
+export function tabIcon(i: Pick<TabInput, 'agent' | 'command'>): TabIconId {
+  if (i.agent) return AGENT_ICONS[i.agent] ?? 'command';
+  return i.command?.trim() ? 'command' : 'shell';
+}
+
 /** Coding agents you can start in a new tab. `bin` is looked up on your PATH. */
 export const AGENT_LAUNCHERS = [
   { bin: 'claude', name: 'Claude Code' },

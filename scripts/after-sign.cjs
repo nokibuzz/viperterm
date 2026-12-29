@@ -17,7 +17,7 @@ exports.default = async function afterSign(context) {
   const userData = mkdtempSync(join(tmpdir(), 'viperterm-launch-'));
   const bin = join(app, 'Contents', 'MacOS', context.packager.appInfo.productFilename);
   const r = spawnSync('/bin/sh', ['-c', `"$0" --user-data-dir="$1" & pid=$!; sleep 6; if kill -0 $pid 2>/dev/null; then kill $pid; exit 0; fi; wait $pid; exit 1`, bin, userData], { stdio: 'inherit' });
-  rmSync(userData, { recursive: true, force: true });
+  rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   if (r.status !== 0) throw new Error(`ViperTerm crashed at launch after signing: ${app}`);
   console.log(`  • after-sign: re-signed and launched ${app}`);
 };

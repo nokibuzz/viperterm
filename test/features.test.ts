@@ -3,7 +3,7 @@ import { onRedirect, onSettled, startAuthReturn } from '../src/shared/authReturn
 import { expandLink, guessComponent, isDeployCommand, linksFor, normalizeEnvs, parseDeploy } from '../src/shared/envs.js';
 import { parseViperOsc } from '../src/shared/osc.js';
 import { findTopic, QUESTIONS, quizRound, TOPICS } from '../src/shared/quiz.js';
-import { cleanProgramTitle, findAgent, skillInstallCommand, skillPackName, tabTitle } from '../src/shared/tabs.js';
+import { AGENT_LAUNCHERS, cleanProgramTitle, findAgent, skillInstallCommand, skillPackName, tabIcon, tabTitle } from '../src/shared/tabs.js';
 import { newGame, step, turn } from '../src/shared/snake.js';
 import { AI_TOOLS, bookmarkGroups, findBookmark, LEARN_AGENTS, normalizeBookmarks } from '../src/shared/links.js';
 
@@ -130,6 +130,12 @@ describe('tab titles', () => {
   it('keeps a name you gave the tab, and ignores shell-theme titles', () => {
     expect(tabTitle({ custom: 'backend', agent: 'Codex', cwd: '/a/b' })).toEqual({ title: 'backend', detail: 'Codex' });
     expect(cleanProgramTitle('me@host: ~/src')).toBeUndefined();
+  });
+  it('picks an icon from the agent, then the command, and knows every agent ViperTerm can start', () => {
+    expect(tabIcon({ agent: 'Claude Code', command: 'claude' })).toBe('claude');
+    expect(tabIcon({ command: 'npm run dev' })).toBe('command');
+    expect(tabIcon({})).toBe('shell');
+    expect(new Set(AGENT_LAUNCHERS.map((a) => tabIcon({ agent: a.name })))).toEqual(new Set(['claude', 'codex', 'gemini', 'cursor', 'opencode', 'aider']));
   });
 });
 

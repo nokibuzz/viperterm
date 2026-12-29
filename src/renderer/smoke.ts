@@ -437,6 +437,33 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('shell starts and shows a prompt', await until(() => p.prompts.length > 0, 20000), { ms: Date.now() - t0 });
     check('shell integration is active', p.integration);
 
+    // The first-install tour: every step, the tab choice, then Skip. After it, the news and the update button.
+    const tourStep = () => document.querySelector('[data-welcome=tour]')?.getAttribute('data-step');
+    const next = () => document.querySelector<HTMLElement>('[data-welcome-next]')?.click();
+    check('a first install starts with the tour, tabs on the side', (await until(() => tourStep() === '0', 3000)) && document.querySelector('.tabs-side .tab'));
+    await api.smokeShot('tour-1');
+    next();
+    await until(() => tourStep() === '1', 1000);
+    document.querySelector<HTMLElement>('[data-place=top]')?.click();
+    check('the tour moves the tabs to the top', await until(() => document.querySelector('.titlebar .tab'), 2000));
+    document.querySelector<HTMLElement>('[data-place=side]')?.click();
+    await until(() => document.querySelector('.tabs-side .tab'), 2000);
+    await api.smokeShot('tour-2');
+    next();
+    await until(() => tourStep() === '2', 1000);
+    await api.smokeShot('tour-3');
+    document.querySelector<HTMLElement>('[data-welcome-skip]')?.click();
+    check('Skip closes the tour', await until(() => !document.querySelector('[data-welcome]'), 1000));
+    ctx().setPalette('commands');
+    const newsItem = await until(() => [...document.querySelectorAll('.palette-item .label')].find((e) => e.textContent === 'What’s new in ViperTerm'), 2000);
+    newsItem?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    check('the news lists what is new, without the tour', await until(() => document.querySelectorAll('[data-welcome=news] li').length > 0, 2000));
+    await api.smokeShot('news');
+    clickButton('Got it');
+    document.querySelector<HTMLElement>('[data-update]')?.click();
+    check('the update button finds a newer version', await until(() => document.querySelector('[data-update=available]')?.textContent?.includes('Update to 99.0.0'), 3000));
+    await sleep(200);
+
     // The skill-pack offer (Speedx): the smoke home has no skills, so it shows; dismiss it for this session.
     const offer0 = await until(() => document.querySelector('[data-skills-command]'), 5000);
     check('skills offer shows the Speedx install command', offer0?.textContent === skillInstallCommand(['nokibuzz/speedx']), offer0?.textContent);
@@ -499,6 +526,31 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     const agent = await until(() => p.agent === 'Claude Code' && p.status() === 'working', 8000);
     check('agent on the tab: Claude Code working', agent, { agent: p.agent, status: p.status(), fg: p.fgAll });
     check('agent tab title: Claude Code · its topic', await until(() => tabTitle().title === 'Claude Code' && tabTitle().detail === 'Fix login redirect', 3000), tabTitle());
+    // Tabs on the side: the agent's icon, your own name, Escape keeps the old one, an empty name goes back to automatic.
+    ctx().actions.current('toggle-tab-bar');
+    await until(() => document.querySelector('.titlebar .tab.active'), 3000);
+    await sleep(500);
+    const colsTop = p.term.cols;
+    ctx().actions.current('toggle-tab-bar');
+    check('⇧⌘B moves the tabs to the side and the terminal refits', await until(() => document.querySelector('.tabs-side .tab.active') && !document.querySelector('.titlebar .tab') && p.term.cols < colsTop, 3000), { colsTop, cols: p.term.cols });
+    check('the agent tab gets the Claude icon', await until(() => document.querySelector('.tab.active [data-tab-icon=claude]'), 2000));
+    const rename = async (value: string, key: string) => {
+      ctx().actions.current('rename-tab');
+      const input = await until(() => document.querySelector<HTMLInputElement>('.tab-rename'), 2000);
+      await sleep(200);
+      const focused = !!input && document.activeElement === input;
+      typeInto(input ?? null, value);
+      input?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      await until(() => !document.querySelector('.tab-rename'), 2000);
+      return focused;
+    };
+    check('⇧⌘R renames the tab, and the icon stays', (await rename('My backend', 'Enter')) && (await until(() => tabTitle().title === 'My backend' && tabTitle().detail === 'Claude Code' && document.querySelector('.tab.active [data-tab-icon=claude]'), 2000)), tabTitle());
+    await api.smokeShot('tabs-side');
+    await rename('oops', 'Escape');
+    check('Escape keeps the old tab name', tabTitle().title === 'My backend', tabTitle());
+    check('the keyboard goes back to the terminal after renaming', await until(() => document.activeElement?.classList.contains('xterm-helper-textarea'), 2000));
+    await rename('', 'Enter');
+    check('an empty name brings the automatic one back', await until(() => tabTitle().title === 'Claude Code', 2000), tabTitle());
     const beforeStop = p.last;
     api.ptyWrite(p.id, '\x03');
     const stopped = await until(() => p.last !== beforeStop && p.last, 6000);

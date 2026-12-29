@@ -50,7 +50,10 @@ describe('shell integration', () => {
 
 describe('settings', () => {
   it('falls back to defaults for broken values', () => {
-    const s = mergeSettings(DEFAULT_SETTINGS, { fontSize: 999, theme: 'neon' as never, devInbox: { enabled: false } });
+    const s = mergeSettings(DEFAULT_SETTINGS, { fontSize: 999, theme: 'neon' as never, tabBar: 'left' as never, checkUpdates: 'no' as never, devInbox: { enabled: false } });
+    expect(s.tabBar).toBe('side');
+    expect(s.checkUpdates).toBe(true);
+    expect(mergeSettings(DEFAULT_SETTINGS, { tabBar: 'top' }).tabBar).toBe('top');
     expect(s.fontSize).toBe(DEFAULT_SETTINGS.fontSize);
     expect(s.theme).toBe('graphite');
     expect(s.devInbox.enabled).toBe(false);
