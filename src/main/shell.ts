@@ -149,19 +149,23 @@ type vt >/dev/null 2>&1 || vt() { viperterm "$@"; }
  * browser panel. It uses the same per-shell secret as `vt`. Without a terminal, or for other URLs, it falls back to
  * macOS `open`.
  */
-export const BROWSER_SCRIPT = `#!/bin/sh
-# ViperTerm: open a web page in the browser panel. Falls back to macOS open.
+export const browserScript = (platform: NodeJS.Platform = process.platform) => {
+  // Linux: xdg-open may itself read $BROWSER, which would call this script again.
+  const open = platform === 'darwin' ? '/usr/bin/open' : 'env -u BROWSER xdg-open';
+  return `#!/bin/sh
+# ViperTerm: open a web page in the browser panel. Falls back to the system's opener.
 url="$1"
 case "$url" in
   http://*|https://*) ;;
-  *) exec /usr/bin/open "$@" ;;
+  *) exec ${open} "$@" ;;
 esac
 if [ -n "$VIPERTERM_NONCE" ] && { : > /dev/tty; } 2>/dev/null; then
   printf '\\033]7701;vt;%s;%s\\007' "$VIPERTERM_NONCE" "$(printf 'open\\n%s\\n' "$url" | base64 | tr -d '\\n')" > /dev/tty
 else
-  exec /usr/bin/open "$url"
+  exec ${open} "$url"
 fi
 `;
+};
 
 export interface ShellLaunch {
   file: string;
@@ -192,7 +196,7 @@ export function installIntegration(dir: string, assets?: string): void {
   writeFileSync(join(zsh, '.zlogin'), loader('.zlogin'));
   writeFileSync(join(zsh, 'viperterm.zsh'), ZSH_INTEGRATION);
   writeFileSync(join(dir, 'viperterm.bash'), BASH_RC);
-  writeFileSync(join(dir, 'viperterm-open'), BROWSER_SCRIPT);
+  writeFileSync(join(dir, 'viperterm-open'), browserScript());
   chmodSync(join(dir, 'viperterm-open'), 0o755);
   if (assets && existsSync(join(assets, 'assist.zsh'))) {
     writeFileSync(join(zsh, 'assist.zsh'), readFileSync(join(assets, 'assist.zsh')));

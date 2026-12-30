@@ -27,6 +27,13 @@ export interface News {
 /** Newest first. Add an entry for each release that has something to show. */
 export const NEWS: News[] = [
   {
+    version: '0.10.0',
+    items: [
+      { title: 'Open files from the terminal', text: '⌘+click a file path and it opens in your editor, at the line it names. ⇧⌘+click shows it in Finder. Programs and binaries are only shown, never run.' },
+      { title: 'ViperTerm on Linux', text: 'A .deb and a .tar.gz for x86_64, installed with the same command as on the Mac.' },
+    ],
+  },
+  {
     version: '0.9.1',
     items: [
       { title: 'Links open in your browser', text: '⌘+click a link in the terminal and it opens in your default browser, without a warning. ⇧⌘+click uses the browser panel; the palette (Links open in) switches the two.' },

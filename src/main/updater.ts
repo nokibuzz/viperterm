@@ -140,6 +140,8 @@ export class Updater {
 
   private blocked(): string | undefined {
     const app = bundleOf(this.o.exe);
+    // A Linux install has no .app bundle to swap.
+    if (this.o.packaged && !app && process.platform === 'linux') return 'On Linux, update with the install command from the README.';
     if (!this.o.packaged || !app) return 'This ViperTerm runs from source: update it with git pull.';
     if (app.includes('/AppTranslocation/')) return 'Move ViperTerm to Applications first, then update.';
     try {

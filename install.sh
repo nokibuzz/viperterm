@@ -1,10 +1,41 @@
 #!/usr/bin/env bash
-# Install or update ViperTerm from the latest GitHub release (macOS).
+# Install or update ViperTerm from the latest GitHub release (macOS, and Linux on x86_64).
 # A given version (for a check or a rollback): curl -fsSL …/install.sh | VIPERTERM_VERSION=0.5.0 bash
 # Usage: curl -fsSL https://raw.githubusercontent.com/nokibuzz/viperterm/main/install.sh | bash
 set -euo pipefail
 
 REPO="nokibuzz/viperterm"
+
+if [ "$(uname -s)" = "Linux" ]; then
+  [ "$(uname -m)" = "x86_64" ] || { echo "ViperTerm for Linux is built for x86_64 only." >&2; exit 1; }
+  version="${VIPERTERM_VERSION:-}"; version="${version#v}"
+  case "$version" in *[!0-9.]*) echo "VIPERTERM_VERSION must look like 0.10.0" >&2; exit 1 ;; esac
+  release="latest"; [ -z "$version" ] || release="tags/v$version"
+  # Debian and Ubuntu get the package (it sets up the sandbox and the menu entry); others the archive.
+  kind="tar.gz"; command -v apt-get >/dev/null 2>&1 && kind="deb"
+  url="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/$release" | grep -o "https://[^\"]*/ViperTerm-[^\"]*\.$kind\"" | head -1 | tr -d '"' || true)"
+  [ -n "$url" ] || { echo "No Linux build in this release: https://github.com/$REPO/releases" >&2; exit 1; }
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  curl -fL --progress-bar "$url" -o "$tmp/viperterm.$kind"
+  if [ "$kind" = deb ]; then
+    chmod 755 "$tmp"; chmod 644 "$tmp/viperterm.deb"
+    sudo=""; [ "$(id -u)" = 0 ] || sudo="sudo"
+    $sudo apt-get install -y "$tmp/viperterm.deb"
+    echo "Installed. Start it from the app menu, or run: viperterm"
+  else
+    dest="$HOME/.local/opt/viperterm"
+    mkdir -p "$tmp/app" "$HOME/.local/opt" "$HOME/.local/bin" "$HOME/.local/share/applications"
+    tar -xzf "$tmp/viperterm.tar.gz" -C "$tmp/app" --strip-components=1
+    rm -rf "$dest"
+    mv "$tmp/app" "$dest"
+    ln -sf "$dest/viperterm" "$HOME/.local/bin/viperterm"
+    printf '[Desktop Entry]\nType=Application\nName=ViperTerm\nExec=%s\nTerminal=false\nCategories=System;TerminalEmulator;Development;\n' "$dest/viperterm" > "$HOME/.local/share/applications/viperterm.desktop"
+    echo "Installed $dest. Run: $HOME/.local/bin/viperterm"
+  fi
+  exit 0
+fi
+
 arch="x64"
 if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = "1" ]; then arch="arm64"; fi
 

@@ -50,6 +50,8 @@ const api: ViperApi & SmokeApi = {
   onFocusPane: listen('focus-pane'),
   setBadge: (count) => ipcRenderer.send('badge', count),
   openExternal: (url) => ipcRenderer.send('open-external', url),
+  findFiles: (cwd, paths) => ipcRenderer.invoke('files:find', cwd, paths),
+  openFile: (path, at) => ipcRenderer.send('files:open', path, at),
   pathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file);

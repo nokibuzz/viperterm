@@ -1,3 +1,4 @@
+import { findPaths } from '../shared/files.js';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
@@ -28,6 +29,7 @@ export interface PaneHooks {
   /** True when this pane is the one you are looking at (active pane, active tab, focused window). */
   isSeen(id: string): boolean;
   openLink(url: string, event: MouseEvent): void;
+  openFile(file: { path: string; line?: number; column?: number }, event: MouseEvent): void;
   onExit(id: string): void;
   /** The `viperterm` / `vt` shell command (already checked against this shell's nonce). */
   onVt(id: string, args: string[]): void;
@@ -97,6 +99,8 @@ export class TermPane {
         activate: (event, uri) => this.hooks.openLink(uri, event),
         hover: (_event, uri) => (this.el.title = uri),
         leave: () => this.el.removeAttribute('title'),
+        // file:// links open the file; openLink ignores every other scheme.
+        allowNonHttpProtocols: true,
       },
     });
     this.term.loadAddon(this.fit);
@@ -104,7 +108,50 @@ export class TermPane {
     this.term.loadAddon(new Unicode11Addon());
     this.term.unicode.activeVersion = '11';
     this.term.loadAddon(new WebLinksAddon((event, uri) => this.hooks.openLink(uri, event)));
+    this.linkFiles();
     this.wire();
+  }
+
+  /** Paths that exist become links: ⌘+click opens the file, ⇧⌘+click shows it in its folder. */
+  private linkFiles(): void {
+    this.term.registerLinkProvider({
+      provideLinks: (y, callback) => {
+        const buf = this.term.buffer.active;
+        let first = y - 1;
+        while (first > 0 && buf.getLine(first)?.isWrapped) first--;
+        // The whole logical line, with the cell of every character (wide characters take two).
+        let text = '';
+        const cells: { x: number; y: number }[] = [];
+        for (let row = first; row < first + 20; row++) {
+          const line = buf.getLine(row);
+          if (!line || (row > first && !line.isWrapped)) break;
+          for (let x = 0; x < line.length; x++) {
+            const cell = line.getCell(x);
+            if (!cell || !cell.getWidth()) continue;
+            const chars = cell.getChars() || ' ';
+            for (let i = 0; i < chars.length; i++) cells.push({ x: x + 1, y: row + 1 });
+            text += chars;
+          }
+        }
+        const found = findPaths(text);
+        if (!found.length) return callback(undefined);
+        const cwd = this.cwd;
+        void api.findFiles(cwd, found.map((f) => f.path)).then((files) => {
+          const links = found.flatMap((f, i) => {
+            const file = files[i];
+            if (!file) return [];
+            return [{
+              range: { start: cells[f.start], end: cells[f.end - 1] },
+              text: text.slice(f.start, f.end),
+              activate: (event: MouseEvent) => this.hooks.openFile({ path: file, line: f.line, column: f.column }, event),
+              hover: () => (this.el.title = file),
+              leave: () => this.el.removeAttribute('title'),
+            }];
+          });
+          callback(links.length ? links : undefined);
+        });
+      },
+    });
   }
 
   private wire(): void {
@@ -164,6 +211,8 @@ export class TermPane {
         return false;
       }
       if (e.type !== 'keydown') return !e.metaKey;
+      // Linux: Ctrl+Shift (+Alt) shortcuts belong to the app menu, as ⌘ does on a Mac.
+      if (api.platform !== 'darwin' && e.ctrlKey && e.shiftKey) return false;
       if (e.metaKey) {
         const map: Record<string, string> = { ArrowLeft: '\x01', ArrowRight: '\x05', Backspace: '\x15' };
         const seq = map[e.key];

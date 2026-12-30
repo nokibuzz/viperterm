@@ -378,3 +378,8 @@ kbd { font: 11px Menlo, monospace; border: 1px solid var(--border); border-radiu
 @keyframes celebrate-banner { 0%, 14% { opacity: 0; transform: translate(-50%, 14px); } 24% { opacity: 1; transform: translate(-50%, 0); } 80% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes celebrate-fade { 0% { opacity: 0; } 10% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .celebrate-viper, .celebrate-wave, .vipi-face, .vipi-ring { animation: none !important; } .celebrate-viper { opacity: 1; } .celebrate-banner { opacity: 1; } }
+
+/* Linux draws its own window frame: no room for the Mac's window buttons. */
+.platform-linux .titlebar { padding-left: 10px; }
+/* xterm draws its own scrollbar; hide the system one behind it. */
+.platform-linux .xterm-viewport::-webkit-scrollbar { display: none; }
