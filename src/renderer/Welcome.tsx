@@ -96,7 +96,7 @@ export function WelcomeCard({ welcome, version, tabBar, setTabBar, onClose, open
     },
     {
       title: 'Find anything from the keyboard',
-      body: <Keys rows={[['⇧⌘P', 'Every action, theme and setting'], ['⌘P', 'Go to a tab, pane or folder'], ['⌘R', 'Search your shell history'], ['⌘B', 'Browser panel; ⌘-click a link to open it there']]} />,
+      body: <Keys rows={[['⇧⌘P', 'Every action, theme and setting'], ['⌘P', 'Go to a tab, pane or folder'], ['⌘R', 'Search your shell history'], ['⌘B', 'Browser panel; ⇧⌘-click a link to open it there']]} />,
     },
     {
       title: 'You are ready',

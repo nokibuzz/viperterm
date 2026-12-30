@@ -22,7 +22,7 @@ export interface Settings {
   tabBar: TabBarPlace;
   /** Ask GitHub for a newer version on start and every six hours. Off: only when you click Update. */
   checkUpdates: boolean;
-  /** 2 since 0.5.1: graphite became the default theme. */
+  /** 2 since 0.5.1: graphite became the default theme. 3 since 0.9.1: links open in your default browser. */
   settingsVersion: number;
   /** Shell to run. Default: $SHELL, then /bin/zsh. */
   shell?: string;
@@ -151,10 +151,10 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'graphite',
   tabBar: 'side',
   checkUpdates: true,
-  settingsVersion: 2,
+  settingsVersion: 3,
   shellIntegration: true,
   shellAssist: { autosuggest: true, highlight: true, autocorrect: true, completion: true, tools: true },
-  links: 'browser',
+  links: 'external',
   browserEnv: true,
   skillPacks: DEFAULT_SKILL_PACKS,
   bookmarks: DEFAULT_BOOKMARKS,

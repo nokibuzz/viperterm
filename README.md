@@ -24,7 +24,7 @@ keeps all of that next to your shell:
 | see what a tab is doing | Tabs show the agent and its topic, the running command (`npm run dev`), or the folder and git branch, with an icon for the agent, tool or project. Double-click a tab to rename it. |
 | see many tabs at once | Tabs are a list on the left, with the name, topic and status of each. ⇧⌘B moves them to the top. |
 | start an agent | **✦ agent** in the tab bar, ⇧⌘N or `vt agent codex` opens a new tab in the same folder. |
-| open a link without leaving the terminal | ⌘+click, `vt open <url>`, or any tool that opens a browser (`gh`, `vite`, Python). It loads in the built-in browser panel. |
+| open a link without leaving the terminal | ⌘+click, `vt open <url>`, or any tool that opens a browser (`gh`, `vite`, Python). It opens in your default browser; ⇧⌘+click and `vt open` use the built-in browser panel. |
 | check a deploy | `vt env prod payments-api` opens Argo CD, logs or the app from your URL patterns. You need no API token. |
 | see your merge requests and alerts | The inbox panel (⌘I) shows [Dev Inbox](https://github.com/nokibuzz/dev-inbox) cards. |
 | know what to fix after an agent run | ⌘J jumps to the next tab that needs you, and ⌥⌘[ takes you back to where you were. ⌥⌘C copies what the last command printed, to paste into an agent or a ticket. |
@@ -79,7 +79,8 @@ The install script does this step for you. On a company Mac, check your IT polic
    now says `npm run dev`.
 2. **Start an agent.** Click **✦ agent** and pick Claude Code or Codex. When it waits for you, the tab shows
    *your turn*. When it asks for permission, the tab turns red and you get a notification.
-3. **Open a page.** Run `vt open github.com`, or ⌘+click any link. The browser panel opens on the right.
+3. **Open a page.** ⌘+click any link to open it in your default browser. Run `vt open github.com`, or ⇧⌘+click a
+   link, to use the browser panel on the right.
 4. **Add your environments.** Press ⌘E and click **Insert this example**, then edit the URLs (see
    [Environment links](#environment-links)).
 5. **Take a quiz.** Run `vt quiz` and pick a topic with keys 1–9.
@@ -190,9 +191,9 @@ To get *needs you* for permission prompts, let the agent notify the terminal:
 The browser panel is a real Chromium view next to your shell. It is sandboxed: it loads only `http` and
 `https`, and its cookies are kept apart from the app. Pages open there from:
 
-- ⌘+click on a link (⇧⌘+click opens your default browser instead);
+- ⇧⌘+click on a link (⌘+click opens your default browser);
 - `vt open <url>`, or a web address typed in the palette (`vt ext <url>` opens your default browser instead);
-- **tools that open a browser.** Inside ViperTerm, `$BROWSER` points to a small script that sends the page to
+- **tools that open a browser**, when `links` is `browser`. Then `$BROWSER` points to a small script that sends the page to
   the panel. `gh`, Vite, Python's `webbrowser` and other tools that honor `$BROWSER` open pages there. If you
   set your own `BROWSER`, ViperTerm leaves it alone. Turn this off with `"browserEnv": false`.
 
@@ -534,7 +535,7 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   "shell": "/bin/zsh",
   "shellIntegration": true,
   "shellAssist": { "autosuggest": true, "highlight": true, "autocorrect": true, "completion": true, "tools": true },
-  "links": "browser",
+  "links": "external",
   "browserEnv": true,
   "skillPacks": ["nokibuzz/speedx"],
   "bookmarks": { "builtIn": true, "links": [] },
@@ -551,7 +552,8 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
 }
 ```
 
-`links` sets where ⌘+click opens a link: `browser` (the panel) or `external` (your default browser).
+`links` sets where ⌘+click opens a link: `external` (your default browser, the default) or `browser` (the panel).
+⇧⌘+click uses the other one. Since 0.9.1, settings saved with the old default move to `external` once.
 `browser.app` is where ↗ opens pages (empty: the Mac's default); `browser.external` lists hosts that always open
 there. Links to hosts of an imported team profile's `browser.external` (e.g. `*.your-company.com`) open there too,
 whichever profile is active: use it for company sign-ins that only work in a real browser. `focus.musicFile` is the

@@ -27,6 +27,12 @@ export interface News {
 /** Newest first. Add an entry for each release that has something to show. */
 export const NEWS: News[] = [
   {
+    version: '0.9.1',
+    items: [
+      { title: 'Links open in your browser', text: '⌘+click a link in the terminal and it opens in your default browser, without a warning. ⇧⌘+click uses the browser panel; the palette (Links open in) switches the two.' },
+    ],
+  },
+  {
     version: '0.9.0',
     items: [
       { title: 'Tabs on the side', text: 'Your tabs are now a list on the left, with the topic and status of each. ⇧⌘B moves them back to the top.' },

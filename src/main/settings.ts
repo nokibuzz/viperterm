@@ -15,7 +15,9 @@ export function readSettings(file: string): Settings {
     // Up to 0.5.0 the default theme was viper. Those still on it move once to the new default, graphite;
     // a theme picked on purpose (daylight, matrix) stays.
     if ((raw.settingsVersion ?? 1) < 2 && (raw.theme === 'viper' || raw.theme === undefined)) raw.theme = 'graphite';
-    return mergeSettings(DEFAULT_SETTINGS, { ...raw, settingsVersion: 2 });
+    // Up to 0.9.0 links opened in the browser panel by default. They move once to your default browser.
+    if ((raw.settingsVersion ?? 1) < 3 && raw.links === 'browser') raw.links = 'external';
+    return mergeSettings(DEFAULT_SETTINGS, { ...raw, settingsVersion: 3 });
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
