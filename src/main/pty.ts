@@ -140,7 +140,8 @@ export function foregroundByTty(out: string): Map<string, string[]> {
     if (!m) continue;
     const [, tty, stat, pid, command] = m;
     if (!stat.includes('+')) continue;
-    const key = tty.startsWith('tty') ? tty : `tty${tty}`;
+    // macOS prints "s001" or "ttys001"; Linux prints "pts/1".
+    const key = /^(tty|pts\/)/.test(tty) ? tty : `tty${tty}`;
     const list = rows.get(key) ?? [];
     list.push({ pid: Number(pid), command });
     rows.set(key, list);

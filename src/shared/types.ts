@@ -32,6 +32,8 @@ export interface Settings {
   shellAssist: ShellAssist;
   /** Where Cmd+click on a link opens. Shift+Cmd+click opens the other one. */
   links: LinkTarget;
+  /** Opens clicked files: a command (code, cursor, zed, idea…), "default" (the system's text editor) or "" to find one. */
+  editor: string;
   /** Programs in ViperTerm that open a web page through $BROWSER (gh, vite, python) open it in the browser panel. */
   browserEnv: boolean;
   /** Agent skill packs ("owner/repo") that ViperTerm offers to install for Claude Code, Codex and Cursor. */
@@ -155,6 +157,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shellIntegration: true,
   shellAssist: { autosuggest: true, highlight: true, autocorrect: true, completion: true, tools: true },
   links: 'external',
+  editor: '',
   browserEnv: true,
   skillPacks: DEFAULT_SKILL_PACKS,
   bookmarks: DEFAULT_BOOKMARKS,
@@ -402,6 +405,9 @@ export interface ViperApi {
   onFocusPane(cb: (paneId: string) => void): () => void;
   setBadge(count: number): void;
   openExternal(url: string): void;
+  /** For each printed path, the file it means from that folder, or null. */
+  findFiles(cwd: string | undefined, paths: string[]): Promise<(string | null)[]>;
+  openFile(path: string, at: { line?: number; column?: number; reveal?: boolean }): void;
   onMenu(cb: (a: MenuAction) => void): () => void;
 
   inboxStatus(): Promise<InboxStatus>;

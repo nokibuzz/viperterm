@@ -1,3 +1,4 @@
+import { openFile, resolvePath } from './files.js';
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, Notification, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
@@ -135,8 +136,7 @@ function createWindow(): BrowserWindow {
     minWidth: 520,
     minHeight: 320,
     title: 'ViperTerm',
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 12, y: 12 },
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 12, y: 12 } } : { autoHideMenuBar: true }),
     backgroundColor: dark ? '#0d1210' : '#f7f8f5',
     show: false,
     webPreferences: { preload: join(__dirname, '../preload/preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
@@ -343,7 +343,18 @@ function registerIpc(): void {
     });
     n.show();
   });
-  on('badge', (_e, count: number) => app.dock?.setBadge(count > 0 ? String(count) : ''));
+  handle('files:find', (_e, cwd: string | undefined, paths: string[]) => (Array.isArray(paths) ? paths.slice(0, 40).map((p) => resolvePath(cwd, String(p), env().HOME) ?? null) : []));
+  on('files:open', (_e, path: string, at: { line?: number; column?: number; reveal?: boolean } = {}) => {
+    const file = resolvePath(undefined, String(path), env().HOME);
+    if (!file) return;
+    void openFile(file, at, {
+      editor: settings.editor,
+      env: env(),
+      openPath: async (p) => (SMOKE ? (smokeOpened.push(`file:${p}`), '') : shell.openPath(p)),
+      reveal: (p) => (SMOKE ? void smokeOpened.push(`shown:${p}`) : shell.showItemInFolder(p)),
+    }).catch(() => {});
+  });
+  on('badge', (_e, count: number) => void (app.dock ? app.dock.setBadge(count > 0 ? String(count) : '') : app.setBadgeCount(count)));
   on('open-external', (_e, url: string) => openOutside(url));
   handle('browsers:installed', () => installedBrowsers());
   handle('browser:signin', () => signIn?.status());

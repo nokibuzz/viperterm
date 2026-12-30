@@ -51,6 +51,7 @@ export function cleanEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   }
   delete out.SHLVL;
   delete out._;
-  if (!out.LANG) out.LANG = 'en_US.UTF-8';
+  // Linux may not have en_US generated; C.UTF-8 is always there.
+  if (!out.LANG) out.LANG = process.platform === 'linux' ? 'C.UTF-8' : 'en_US.UTF-8';
   return out;
 }

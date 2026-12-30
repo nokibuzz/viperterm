@@ -3,7 +3,7 @@
 <h1 align="center">ViperTerm</h1>
 
 <p align="center"><b>Your own zsh or bash, plus your coding agents, inbox, browser and environments in the same window.</b><br>
-macOS · Apple Silicon and Intel · free and open source (Apache-2.0)</p>
+macOS · Apple Silicon and Intel · Linux x86_64 (new) · free and open source (Apache-2.0)</p>
 
 <p align="center"><img src="docs/screenshot.png" alt="ViperTerm with Claude Code working in a split, an npm run dev tab and the inbox panel"></p>
 <p align="center"><sub>Demo scene: the agent is a scripted stand-in, and the inbox shows Dev Inbox's synthetic data.</sub></p>
@@ -40,7 +40,7 @@ keeps all of that next to your shell:
 It is a normal terminal first. Your shell, your dotfiles, oh-my-zsh, powerlevel10k, zsh-autosuggestions and
 fzf all keep working, because ViperTerm loads your rc files and never edits them.
 
-> **Status: early (v0.6).** macOS only, as one universal app. The app is ad-hoc signed and **not
+> **Status: early (v0.6).** One universal macOS app, and Linux x86_64 packages since 0.10.0 (see [Linux](#linux)). The app is ad-hoc signed and **not
 > notarized** (see [First start](#first-start)). Tested on an Intel Mac; not yet run on Apple Silicon
 > hardware. [What is tested](#tests).
 
@@ -63,6 +63,17 @@ fails, the old version stays.
 
 **Or by hand:** download `ViperTerm-<version>-universal.dmg` from
 [Releases](https://github.com/nokibuzz/viperterm/releases) and drag ViperTerm to Applications.
+
+### Linux
+
+The same command installs ViperTerm on Linux x86_64: the `.deb` on Debian and Ubuntu (it asks for `sudo`),
+otherwise the `.tar.gz` into `~/.local/opt/viperterm`. It was tested in Ubuntu 24.04 and Debian containers
+with a virtual display, not yet on a real Linux desktop.
+
+- Plain Ctrl keys belong to your shell, so shortcuts move up one level: ⌘T is Ctrl+Shift+T, ⇧⌘P is
+  Ctrl+Alt+Shift+P, ⌘+click is Ctrl+click. The app shows the Linux keys.
+- Update with the install command; the Update button only installs on macOS.
+- Company sign-in through the Mac's SSO extension is macOS only.
 
 ### First start
 
@@ -121,6 +132,16 @@ Option still types `@`, `š` or `[` on European keyboards. To use Option as Meta
 Meta* in the palette.
 
 ## Features
+
+### Opening files
+
+⌘+click a file path in the terminal (also `file://` links, as agents print them) to open it in your editor, at
+the line it names (`src/app.ts:42`). ⇧⌘+click shows it in its folder. Only paths that exist, seen from the
+pane's folder, become links.
+
+The editor is the first found of Cursor, VS Code, VSCodium, Zed, Sublime Text and IntelliJ IDEA, else the
+system's text editor. Set `"editor"` in the settings to a command, or `"default"` for the system's. Images,
+PDFs and office files open in their app. Apps, binaries and launcher files are only shown, never run.
 
 ### The `vt` command
 

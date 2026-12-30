@@ -1,3 +1,4 @@
+import { parseFileUri } from '../shared/files.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { IMarker } from '@xterm/xterm';
 import { guessComponent, isDeployCommand, linksFor, parseDeploy, type ResolvedLink } from '../shared/envs.js';
@@ -32,6 +33,9 @@ import type { Welcome } from '../shared/welcome.js';
 
 let seq = 0;
 const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(seq++).toString(36)}`;
+
+/** ⌘ on a Mac, Ctrl elsewhere. */
+const withMod = (e: MouseEvent) => (api.platform === 'darwin' ? e.metaKey : e.ctrlKey);
 
 export function App({ initialSettings }: { initialSettings: Settings }) {
   const [settings, setSettings] = useState(initialSettings);
@@ -105,8 +109,13 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           return focusedRef.current && !!t && t.active === id;
         },
         openLink: (url, event) => {
-          if (!event.metaKey) return;
-          openLinkRef.current(url, event.shiftKey);
+          if (!withMod(event)) return;
+          const file = parseFileUri(url);
+          if (file) api.openFile(file.path, { line: file.line, reveal: event.shiftKey });
+          else if (/^(https?|mailto):/i.test(url)) openLinkRef.current(url, event.shiftKey);
+        },
+        openFile: ({ path, line, column }, event) => {
+          if (withMod(event)) api.openFile(path, { line, column, reveal: event.shiftKey });
         },
         onExit: (id) => closePaneRef.current(id, false),
         onVt: (id, args) => vtRef.current(id, args),

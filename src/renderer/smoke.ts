@@ -710,7 +710,7 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('links open in your default browser by default', (await api.settings()).links === 'external');
     await run(`clear; printf '\\033]8;;https://example.com/hidden\\033\\\\HIDDENLINK\\033]8;;\\033\\\\\\nhttps://example.com/plain\\n'`);
     const asked = confirms.length;
-    const clickLink = async (text: string, mods: { metaKey?: boolean; shiftKey?: boolean }) => {
+    const clickLink = async (text: string, mods: { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean }) => {
       const screenEl = [...document.querySelectorAll<HTMLElement>('.xterm-screen')].find((e) => e.offsetParent)!;
       const box = screenEl.getBoundingClientRect();
       const buf = p.term.buffer.active;
@@ -721,13 +721,38 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
         await sleep(150);
       }
     };
+    const MOD = api.platform === 'darwin' ? { metaKey: true } : { ctrlKey: true };
     const opened = async (url: string) => (await api.smokeOpened()).includes(url);
     await clickLink('HIDDENLINK', {});
     check('a click without ⌘ opens nothing', !(await opened('https://example.com/hidden')));
-    await clickLink('HIDDENLINK', { metaKey: true });
+    await clickLink('HIDDENLINK', MOD);
     check('⌘+click opens a hidden link in the default browser, with no warning', (await until(() => opened('https://example.com/hidden'), 3000)) && confirms.length === asked, { confirms, opened: await api.smokeOpened() });
-    await clickLink('https://example.com/plain', { metaKey: true });
+    await clickLink('https://example.com/plain', MOD);
     check('⌘+click opens a plain link in the default browser', await until(() => opened('https://example.com/plain'), 3000), await api.smokeOpened());
+    // File paths: ⌘+click opens them in the editor, ⇧ shows them in their folder; binaries are never opened.
+    await run(`mkdir -p /tmp/vtsmoke-files/src && cd /tmp/vtsmoke-files && printf 'one\\ntwo\\n' > src/app.ts && printf '\\0\\1' > blob.bin && printf '#!/bin/sh\\necho "$@" >> /tmp/vtsmoke-files/editor.log\\n' > code && chmod +x code && rm -f editor.log`);
+    const editorWas = (await api.settings()).editor;
+    ctx().saveSettings({ editor: '/tmp/vtsmoke-files/code' });
+    await sleep(500);
+    await run(`clear; printf 'src/app.ts:2\\nblob.bin\\n\\033]8;;file:///tmp/vtsmoke-files/src/app.ts\\033\\\\FILELINK\\033]8;;\\033\\\\\\n'`);
+    const edits = async () => (await api.findFiles(undefined, ['/tmp/vtsmoke-files/editor.log']))[0];
+    await clickLink('src/app.ts:2', {});
+    await sleep(500);
+    check('a click on a path without ⌘ opens nothing', !(await edits()));
+    await clickLink('src/app.ts:2', MOD);
+    check('⌘+click on a path starts the editor', await until(edits, 4000));
+    await clickLink('blob.bin', MOD);
+    check('⌘+click on a binary only shows it in its folder', await until(async () => (await api.smokeOpened()).some((u) => u.startsWith('shown:') && u.endsWith('/blob.bin')), 3000), await api.smokeOpened());
+    await clickLink('src/app.ts:2', { ...MOD, shiftKey: true });
+    check('⇧⌘+click shows a file in its folder', await until(async () => (await api.smokeOpened()).some((u) => u.startsWith('shown:') && u.endsWith('/src/app.ts')), 3000), await api.smokeOpened());
+    await clickLink('FILELINK', MOD);
+    await sleep(800);
+    await run('clear; cat editor.log');
+    const log = () => Array.from({ length: p.term.rows }, (_, i) => p.term.buffer.active.getLine(p.term.buffer.active.viewportY + i)?.translateToString(true) ?? '');
+    await until(() => log().filter((l) => l.includes('src/app.ts')).length >= 2, 3000);
+    check('the editor gets the line, and file:// links open too', log().some((l) => /^-g \S*src\/app\.ts:2$/.test(l)) && log().some((l) => /^\S*src\/app\.ts$/.test(l)), log().slice(0, 6));
+    ctx().saveSettings({ editor: editorWas });
+    await run('cd ~');
     // The rest of the browser checks use the panel.
     ctx().saveSettings({ links: 'browser' });
     await sleep(300);
@@ -761,7 +786,8 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('Open in browser opens the page you asked for', await until(async () => (await api.smokeOpened()).some((u) => u.includes('/adfs/ls/')), 3000), await api.smokeOpened());
     // Company sign-in support is installed: the native Entra SSO module loads (this Mac may have no SSO extension).
     const signIn = await api.browserSignIn();
-    check('company sign-in: Entra SSO module loads, status has no credentials', signIn.entra.module === 'ok' && typeof signIn.entra.available === 'boolean' && !JSON.stringify(signIn).includes('RefreshTokenCredential":'), signIn);
+    // The module is macOS only.
+    check('company sign-in: Entra SSO module loads, status has no credentials', signIn.entra.module === (api.platform === 'darwin' ? 'ok' : 'missing') && typeof signIn.entra.available === 'boolean' && !JSON.stringify(signIn).includes('RefreshTokenCredential":'), signIn);
     // A host set to "always open outside" skips the panel.
     ctx().saveSettings({ browser: { ...(await api.settings()).browser, external: [`localhost:${port}`] } });
     await sleep(300);
