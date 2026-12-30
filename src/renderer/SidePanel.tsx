@@ -495,7 +495,7 @@ function BrowserView({ state, covered, width, browser, inboxEnabled }: { inboxEn
       <div className="browser-area" ref={area}>
         {!state.url && (
           <div className="browser-empty muted">
-            <p>Cmd+click a link in the terminal{inboxEnabled ? ', or click an inbox card,' : ''} to open it here.</p>
+            <p>Shift+Cmd+click a link in the terminal{inboxEnabled ? ', or click an inbox card,' : ''} to open it here.</p>
             <p className="small">Its own cookie store. Sign-ins stay until you clear them.</p>
           </div>
         )}

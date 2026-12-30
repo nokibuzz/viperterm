@@ -91,6 +91,13 @@ export class TermPane {
       minimumContrastRatio: THEMES[settings.theme].minimumContrastRatio ?? 1,
       overviewRuler: { width: 8 },
       allowTransparency: true,
+      // Links whose text hides the address (OSC 8, as Claude Code prints them). Without this, xterm asks with a
+      // warning and then opens a window the app blocks. The address shows as a tooltip, and it takes ⌘+click.
+      linkHandler: {
+        activate: (event, uri) => this.hooks.openLink(uri, event),
+        hover: (_event, uri) => (this.el.title = uri),
+        leave: () => this.el.removeAttribute('title'),
+      },
     });
     this.term.loadAddon(this.fit);
     this.term.loadAddon(this.search);

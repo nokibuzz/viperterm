@@ -65,6 +65,10 @@ describe('settings', () => {
     expect(readSettings(file).theme).toBe('graphite');
     writeSettings(file, { theme: 'daylight' } as never);
     expect(readSettings(file).theme).toBe('daylight');
+    writeSettings(file, { links: 'browser', settingsVersion: 2 } as never);
+    expect(readSettings(file).links).toBe('external');
+    writeSettings(file, { links: 'browser', settingsVersion: 3 } as never);
+    expect(readSettings(file).links).toBe('browser');
     writeSettings(file, { theme: 'viper', settingsVersion: 2 } as never);
     expect(readSettings(file).theme).toBe('viper');
     writeSettings(file, { theme: 'viper', externalTerminal: 'iTerm' } as never);

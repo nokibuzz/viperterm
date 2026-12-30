@@ -226,11 +226,11 @@ export function GuideView({ g, runInTab, insertEnvExample, installSkills, openVi
     },
     {
       id: 'browser',
-      title: 'Links stay in ViperTerm',
+      title: g.browserEnv ? 'Links stay in ViperTerm' : 'Links open in your browser',
       state: g.browserEnv ? 'ok' : 'info',
       text: g.browserEnv
         ? '⌘+click, vt open and tools that use $BROWSER (gh, Vite, Python) open pages in the browser panel. Sign in there once per site.'
-        : '"browserEnv" is off: tools open your default browser.',
+        : '⌘+click and tools such as gh or Vite open your default browser. ⇧⌘+click uses the browser panel; the palette (Links open in) switches the two.',
     },
     {
       id: 'update',

@@ -359,7 +359,7 @@ async function runPromoDemo(ctx: () => SmokeCtx): Promise<void> {
   $('.p-eye').className = 'p-eye';
   $('.p-eye').style.top = '17%';
   $('.p-eye').style.width = $('.p-eye').style.height = '230px';
-  $('.p-title').innerHTML = '<h1>ViperTerm 0.8</h1><p>Agents, inbox and shell in one window</p><p class="small">Free · macOS · Apple Silicon and Intel</p><div class="url">github.com/nokibuzz/viperterm</div>';
+  $('.p-title').innerHTML = '<h1>ViperTerm 0.9</h1><p>Agents, inbox and shell in one window</p><p class="small">Free · macOS · Apple Silicon and Intel</p><div class="url">github.com/nokibuzz/viperterm</div>';
   $('.p-title').style.top = '48%';
   await sleep(100);
   $('.p-eye').classList.add('on');
@@ -430,6 +430,9 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
   const checks: { name: string; ok: boolean; detail?: unknown }[] = [];
   const check = (name: string, ok: unknown, detail?: unknown) => checks.push({ name, ok: !!ok, detail });
   const t0 = Date.now();
+  // A dialog nobody can answer would stop the run: record it and say yes.
+  const confirms: string[] = [];
+  window.confirm = (m) => (confirms.push(String(m)), true);
   try {
     const first = await until(() => ctx().terminals.all()[0], 10000);
     if (!first) throw new Error('no pane');
@@ -546,7 +549,8 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await sleep(300);
     await api.smokeShot('icons-top');
     ctx().actions.current('toggle-tab-bar');
-    for (let n = 0; n < extra.length; n++) {
+    for (const id of [...extra].reverse()) {
+      await until(() => !ctx().terminals.get(id)?.busy(), 5000);
       ctx().actions.current('close');
       await sleep(300);
     }
@@ -702,6 +706,31 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
       const b = await api.smokeBrowser();
       return b && b.url === url && b.title === title && !b.loading && b;
     }, 15000);
+    // ⌘+click on links: your default browser (recorded, not opened), also when the text hides the address.
+    check('links open in your default browser by default', (await api.settings()).links === 'external');
+    await run(`clear; printf '\\033]8;;https://example.com/hidden\\033\\\\HIDDENLINK\\033]8;;\\033\\\\\\nhttps://example.com/plain\\n'`);
+    const asked = confirms.length;
+    const clickLink = async (text: string, mods: { metaKey?: boolean; shiftKey?: boolean }) => {
+      const screenEl = [...document.querySelectorAll<HTMLElement>('.xterm-screen')].find((e) => e.offsetParent)!;
+      const box = screenEl.getBoundingClientRect();
+      const buf = p.term.buffer.active;
+      const row = Array.from({ length: p.term.rows }, (_, i) => i).find((i) => buf.getLine(buf.viewportY + i)?.translateToString(true).startsWith(text)) ?? 0;
+      const at = { bubbles: true, composed: true, button: 0, clientX: box.left + (box.width / p.term.cols) * 2.5, clientY: box.top + (box.height / p.term.rows) * (row + 0.5), ...mods };
+      for (const type of ['mousemove', 'mousedown', 'mouseup']) {
+        screenEl.dispatchEvent(new MouseEvent(type, at));
+        await sleep(150);
+      }
+    };
+    const opened = async (url: string) => (await api.smokeOpened()).includes(url);
+    await clickLink('HIDDENLINK', {});
+    check('a click without ⌘ opens nothing', !(await opened('https://example.com/hidden')));
+    await clickLink('HIDDENLINK', { metaKey: true });
+    check('⌘+click opens a hidden link in the default browser, with no warning', (await until(() => opened('https://example.com/hidden'), 3000)) && confirms.length === asked, { confirms, opened: await api.smokeOpened() });
+    await clickLink('https://example.com/plain', { metaKey: true });
+    check('⌘+click opens a plain link in the default browser', await until(() => opened('https://example.com/plain'), 3000), await api.smokeOpened());
+    // The rest of the browser checks use the panel.
+    ctx().saveSettings({ links: 'browser' });
+    await sleep(300);
     await run(`vt open http://127.0.0.1:${port}/app/payments`);
     let b = await settle(`http://127.0.0.1:${port}/app/payments`, 'ok payments');
     check('vt open + same-origin sign-in comes back to the page', b, b ?? (await api.smokeBrowser()));
@@ -714,9 +743,16 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     await run('vt ext');
     check('vt ext without a url opens the panel page in the default browser', await until(async () => (await api.smokeOpened()).includes(`http://localhost:${port}/app/web`), 3000), await api.smokeOpened());
     // Programs that use $BROWSER (gh, vite, python) open pages in the panel.
-    await run(`"$BROWSER" http://127.0.0.1:${port}/app/fromtool`);
+    // A new tab: $BROWSER is set when the shell starts.
+    const before = new Set(ctx().terminals.all().map((x) => x.id));
+    ctx().actions.current('new-tab');
+    const tool = await until(() => ctx().terminals.all().find((x) => !before.has(x.id) && x.prompts.length > 0), 15000);
+    if (tool) api.ptyWrite(tool.id, `"$BROWSER" http://127.0.0.1:${port}/app/fromtool\r`);
     b = await settle(`http://127.0.0.1:${port}/app/fromtool`, 'ok fromtool');
     check('$BROWSER opens a page in the browser panel', b, b ?? (await api.smokeBrowser()));
+    await until(() => !tool?.busy(), 5000);
+    if (tool) ctx().actions.current('close');
+    await until(() => ctx().getTabs().length === 1, 3000);
     // Company sign-in that refuses the embedded browser: named, with the page you asked for one click away.
     await run(`vt open 'http://127.0.0.1:${port}/adfs/ls/?wa=wsignin1.0'`);
     const sso = await until(() => document.querySelector('[data-browser-sso]'), 6000);
