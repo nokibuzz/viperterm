@@ -1,3 +1,6 @@
+import { ImageAddon } from '@xterm/addon-image';
+import { KittyFilter } from '../shared/kittyImages.js';
+import { PlaceholderLayer } from './images.js';
 import { findPaths } from '../shared/files.js';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
@@ -61,6 +64,8 @@ export class TermPane {
   attention?: string;
   unseen?: 'done' | 'failed';
   lastOutput = 0;
+  private images?: PlaceholderLayer;
+  private graphics = new KittyFilter();
   exited?: number;
   error?: string;
   git: GitInfo = {};
@@ -109,6 +114,11 @@ export class TermPane {
     this.term.unicode.activeVersion = '11';
     this.term.loadAddon(new WebLinksAddon((event, uri) => this.hooks.openLink(uri, event)));
     this.linkFiles();
+    if (settings.images) {
+      // iTerm2 and Sixel pictures (imgcat, chafa), and Kitty placeholders (Claude Code).
+      this.term.loadAddon(new ImageAddon());
+      this.images = new PlaceholderLayer(this.term);
+    }
     this.wire();
   }
 
@@ -396,7 +406,10 @@ export class TermPane {
 
   write(data: string): void {
     this.lastOutput = Date.now();
-    this.term.write(data);
+    if (!this.images) return this.term.write(data);
+    const { text, commands } = this.graphics.push(data);
+    for (const c of commands) this.images.apply(c);
+    this.term.write(text);
   }
 
   setForeground(f: PtyForeground): void {
@@ -499,6 +512,7 @@ export class TermPane {
   dispose(kill = true): void {
     this.observer?.disconnect();
     if (kill) api.ptyKill(this.id);
+    this.images?.dispose();
     this.term.dispose();
     this.el.remove();
   }

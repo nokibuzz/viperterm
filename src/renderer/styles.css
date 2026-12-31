@@ -383,3 +383,6 @@ kbd { font: 11px Menlo, monospace; border: 1px solid var(--border); border-radiu
 .platform-linux .titlebar { padding-left: 10px; }
 /* xterm draws its own scrollbar; hide the system one behind it. */
 .platform-linux .xterm-viewport::-webkit-scrollbar { display: none; }
+
+/* Pictures sent with Kitty placeholders, over the text they replace. */
+.kitty-images { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 8; }

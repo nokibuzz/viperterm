@@ -45,6 +45,8 @@ const env = () => loginEnv(shellPath());
 
 // $BROWSER inside ViperTerm opens pages in the browser panel, unless you set your own BROWSER.
 const extraEnv = (): Record<string, string> => ({
+  // Claude Code only draws pictures in terminals it knows by name; this says ViperTerm can.
+  ...(settings.images && !env().CLAUDE_CODE_FORCE_TERMINAL_IMAGES ? { CLAUDE_CODE_FORCE_TERMINAL_IMAGES: '1' } : {}),
   ...(settings.browserEnv && settings.links === 'browser' && !env().BROWSER ? { BROWSER: join(integrationDir(), 'viperterm-open') } : {}),
   ...(settings.shellIntegration && assistEnv(settings.shellAssist) ? { VIPERTERM_ASSIST: assistEnv(settings.shellAssist) } : {}),
 });

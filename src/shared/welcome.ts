@@ -27,6 +27,10 @@ export interface News {
 /** Newest first. Add an entry for each release that has something to show. */
 export const NEWS: News[] = [
   {
+    version: '0.11.0',
+    items: [{ title: 'Pictures in the terminal', text: 'Claude Code shows the images it reads right in the conversation, and imgcat and chafa work too. Open a new tab or restart claude to get them.' }],
+  },
+  {
     version: '0.10.0',
     items: [
       { title: 'Open files from the terminal', text: '⌘+click a file path and it opens in your editor, at the line it names. ⇧⌘+click shows it in Finder. Programs and binaries are only shown, never run.' },

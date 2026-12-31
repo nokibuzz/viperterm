@@ -143,6 +143,14 @@ The editor is the first found of Cursor, VS Code, VSCodium, Zed, Sublime Text an
 system's text editor. Set `"editor"` in the settings to a command, or `"default"` for the system's. Images,
 PDFs and office files open in their app. Apps, binaries and launcher files are only shown, never run.
 
+### Pictures
+
+The terminal shows pictures: the ones Claude Code draws (for example of an image it read), and iTerm2 and Sixel
+images from tools such as `imgcat` and `chafa`. ViperTerm sets `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` in its
+shells, because Claude Code otherwise draws pictures only in terminals it knows by name. Of Kitty's protocol
+only the placeholder images Claude Code sends are supported, with the data sent through the terminal. Inside
+tmux they may not show. `"images": false` in the settings turns all of it off for new tabs.
+
 ### The `vt` command
 
 Inside ViperTerm your shell has a `viperterm` command, with `vt` as its short name. If you already have a
