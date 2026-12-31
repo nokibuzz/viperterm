@@ -706,6 +706,27 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
       const b = await api.smokeBrowser();
       return b && b.url === url && b.title === title && !b.loading && b;
     }, 15000);
+    // Pictures: Kitty placeholders (Claude Code), iTerm2 (imgcat) and Sixel (chafa).
+    const red = 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAALUlEQVR4nO3NMQkAAAwDsPo3vckolED+5JKKzioWi8VisVgsFovFYrFYLB6NH6r1OhvW1o1iAAAAAElFTkSuQmCC';
+    const marks = ['\\314\\205', '\\314\\215', '\\314\\216', '\\314\\220'];
+    const cellsOf = (row: number) => marks.map((col) => `\\364\\216\\273\\256${marks[row]}${col}`).join('');
+    await run(`clear; printf '\\033_Ga=T,U=1,q=2,f=100,i=66051,c=4,r=2;${red}\\033\\\\\\033[38;2;1;2;3m${cellsOf(0)}\\n${cellsOf(1)}\\033[0m\\n'; printf 'CLAUDE=%s\\n' "$CLAUDE_CODE_FORCE_TERMINAL_IMAGES"`);
+    const redPixels = (canvas: HTMLCanvasElement | null | undefined) => {
+      if (!canvas?.width) return 0;
+      const d = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] > 240 && d[i + 1] < 20 && d[i + 2] < 20 && d[i + 3] > 240) n++;
+      return n;
+    };
+    const paneCanvas = (sel: string) => p.term.element?.querySelector<HTMLCanvasElement>(sel);
+    check('a Kitty placeholder picture is drawn (Claude Code)', await until(() => redPixels(paneCanvas('canvas.kitty-images')) > 200, 4000), redPixels(paneCanvas('canvas.kitty-images')));
+    check('the shell tells Claude Code that pictures work', /CLAUDE=1/.test(screen(p)), screen(p).slice(-200));
+    await api.smokeShot('images');
+    await run(`clear; printf '\\033]1337;File=inline=1;size=102;width=6;height=3:${red}\\007\\n\\n\\n\\n'`);
+    check('an iTerm2 inline picture is drawn (imgcat)', await until(() => redPixels(paneCanvas('canvas.xterm-image-layer')) > 200, 4000), [...(p.term.element?.querySelectorAll('canvas') ?? [])].map((c) => c.className));
+    await run(`clear; printf '\\033Pq"1;1;40;12#0;2;100;0;0#0!40~-!40~\\033\\\\\\n\\n'`);
+    check('a Sixel picture is drawn (chafa)', await until(() => redPixels(paneCanvas('canvas.xterm-image-layer')) > 200, 4000));
+    await run('clear');
     // ⌘+click on links: your default browser (recorded, not opened), also when the text hides the address.
     check('links open in your default browser by default', (await api.settings()).links === 'external');
     await run(`clear; printf '\\033]8;;https://example.com/hidden\\033\\\\HIDDENLINK\\033]8;;\\033\\\\\\nhttps://example.com/plain\\n'`);

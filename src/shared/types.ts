@@ -34,6 +34,8 @@ export interface Settings {
   links: LinkTarget;
   /** Opens clicked files: a command (code, cursor, zed, idea…), "default" (the system's text editor) or "" to find one. */
   editor: string;
+  /** Pictures in the terminal (Claude Code, imgcat, chafa). New tabs and panes follow a change. */
+  images: boolean;
   /** Programs in ViperTerm that open a web page through $BROWSER (gh, vite, python) open it in the browser panel. */
   browserEnv: boolean;
   /** Agent skill packs ("owner/repo") that ViperTerm offers to install for Claude Code, Codex and Cursor. */
@@ -158,6 +160,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shellAssist: { autosuggest: true, highlight: true, autocorrect: true, completion: true, tools: true },
   links: 'external',
   editor: '',
+  images: true,
   browserEnv: true,
   skillPacks: DEFAULT_SKILL_PACKS,
   bookmarks: DEFAULT_BOOKMARKS,
