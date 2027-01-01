@@ -4,7 +4,7 @@
  */
 import { mainCommand } from './tabs.js';
 
-export type VipiMood = 'sleep' | 'idle' | 'crawl' | 'yum' | 'content' | 'eat' | 'hiss' | 'shed' | 'alert';
+export type VipiMood = 'sleep' | 'idle' | 'crawl' | 'yum' | 'content' | 'eat' | 'hiss' | 'shed' | 'alert' | 'finished';
 
 export interface VipiSettings {
   /** Vipi crawls along the status line. */
@@ -57,12 +57,15 @@ export const REACTION_MS = { eat: 1800, hiss: 2200, shed: 3000 } as const;
 export const SLEEP_MS = 120_000;
 export const VIPI_QUIET_MS = 15 * 60_000;
 
-export function vipiMood(i: { now: number; state: VipiState; running: boolean; needsYou: boolean; lastActive: number }): VipiMood {
+export function vipiMood(i: { now: number; state: VipiState; running: boolean; needsYou: boolean; finished?: boolean; lastActive: number }): VipiMood {
   const { clickedAt, lastEvent, lastEventAt } = i.state;
   if (clickedAt !== undefined && i.now - clickedAt < VIPI_QUIET_MS) {
+    // A tab that finishes is news even while Vipi rests.
+    if (i.finished) return 'finished';
     return i.now - clickedAt < REACTION_MS.eat ? 'yum' : 'content';
   }
   if (i.needsYou) return 'alert';
+  if (i.finished) return 'finished';
   // A command that ended during the quiet period must not speak when the timer expires.
   if (lastEvent && lastEventAt !== undefined && (clickedAt === undefined || lastEventAt >= clickedAt + VIPI_QUIET_MS) && i.now - lastEventAt < REACTION_MS[lastEvent]) return lastEvent;
   if (i.running || clickedAt !== undefined) return 'crawl';
@@ -77,7 +80,7 @@ export function vipiEvent(s: VipiState, ev: 'pass' | 'fail' | 'deploy', now: num
 }
 
 /** What Vipi says above its head. */
-export function vipiBubble(mood: VipiMood, name: string): string | undefined {
+export function vipiBubble(mood: VipiMood, name: string, finished?: { label: string; failed: boolean }): string | undefined {
   switch (mood) {
     case 'sleep':
       return 'z z z';
@@ -90,6 +93,10 @@ export function vipiBubble(mood: VipiMood, name: string): string | undefined {
       return 'new skin!';
     case 'alert':
       return `${name}: someone needs you →`;
+    case 'finished': {
+      const label = finished?.label ?? 'another tab';
+      return `${label.length > 32 ? `${label.slice(0, 31)}…` : label} ${finished?.failed ? 'failed' : 'is done'} →`;
+    }
     default:
       return undefined;
   }
@@ -104,6 +111,41 @@ export interface Celebration {
   command: string;
   /** Runs it took, the passing one included. */
   attempts: number;
+  /** Seven clicks on Vipi: a lesson instead of a command. */
+  lesson?: string;
+}
+
+/** Clicks in a row on Vipi that call the big viper, and the longest pause between two of them. */
+export const LESSON_CLICKS = 7;
+export const LESSON_PAUSE_MS = 1200;
+
+/** Counts quick clicks. `lesson` is true on the seventh, and the count starts again. */
+export function countClick(c: { count: number; at: number }, now: number): { count: number; at: number; lesson: boolean } {
+  const count = now - c.at <= LESSON_PAUSE_MS ? c.count + 1 : 1;
+  return count >= LESSON_CLICKS ? { count: 0, at: 0, lesson: true } : { count, at: now, lesson: false };
+}
+
+export const LESSONS = [
+  'The viper does not chase. It waits, aims, and strikes once.',
+  'Shed the skin that no longer fits. Delete the code that no longer serves.',
+  'Every master has broken more builds than the beginner has started.',
+  'Read the error. It is the only one in the room telling you the truth.',
+  'Slow is smooth. Smooth ships.',
+  'A small step that works beats a great leap that compiles on one machine.',
+  'You are not stuck. You are one honest question away.',
+  'Strength is not never failing. It is running the test again.',
+  'Name the thing well, and half of the battle is already won.',
+  'The bug you fear to look at is the one that owns you.',
+  'Silence the noise. The strike needs one target, not ten.',
+  'Write it for the tired person who reads it at three in the morning. It may be you.',
+  'What you repeat in the dark is what you show in the light.',
+  'Venom is patience, concentrated.',
+];
+
+/** A lesson other than the last one shown. */
+export function pickLesson(last?: string, rand: () => number = Math.random): string {
+  const pool = LESSONS.filter((l) => l !== last);
+  return pool[Math.floor(rand() * pool.length)];
 }
 
 /**

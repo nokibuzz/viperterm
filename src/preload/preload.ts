@@ -59,6 +59,8 @@ const api: ViperApi & SmokeApi = {
       return '';
     }
   },
+  previewPicture: (path) => ipcRenderer.invoke('files:preview', path),
+  systemStats: () => ipcRenderer.invoke('system:stats'),
   onMenu: listen('menu'),
 
   inboxStatus: () => ipcRenderer.invoke('inbox:status'),

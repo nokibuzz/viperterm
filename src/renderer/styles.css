@@ -312,7 +312,7 @@ kbd { font: 11px Menlo, monospace; border: 1px solid var(--border); border-radiu
 .assist-pick label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 
 /* Vipi: the viper emblem on the status line (vt pet). */
-.vipi-lane { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; z-index: 6; }
+.vipi-lane { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; z-index: 11; }
 .vipi { position: absolute; left: -17px; bottom: 1px; width: 34px; height: 34px; cursor: pointer; }
 .vipi-face { position: absolute; inset: 3px; border-radius: 50%; background: #06110a no-repeat; background-size: 150%; background-position: 50% 12%;
   box-shadow: inset 0 0 0 1px #3ddc8455, 0 2px 10px #000c; animation: vipi-breathe 4.5s ease-in-out infinite; overflow: hidden; transition: filter .4s; }
@@ -386,3 +386,67 @@ kbd { font: 11px Menlo, monospace; border: 1px solid var(--border); border-radiu
 
 /* Pictures sent with Kitty placeholders, over the text they replace. */
 .kitty-images { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 8; }
+
+/* Another tab is done: red, as when someone needs you, but steady. */
+.vipi.finished .vipi-face { box-shadow: inset 0 0 0 1.5px #ff5a5f, 0 0 16px 3px #e0464fcc; animation: none; }
+.vipi.finished .vipi-face::after { content: ''; position: absolute; inset: 0; background: #e0222f; mix-blend-mode: color; opacity: .8; }
+.vipi.finished .vipi-eye { opacity: 1; }
+.vipi.finished .vipi-bubble { border-color: #e0464f99; color: #ffd9db; }
+
+/* Seven clicks on Vipi: the same strike, slower and darker, with a lesson. */
+.celebrate.lesson .celebrate-flash { background: radial-gradient(ellipse at 50% 42%, #e0222f38, transparent 46%), radial-gradient(ellipse at 50% 60%, #3ddc8426, transparent 62%), #020604e0; animation-duration: 7.5s; }
+.celebrate.lesson .celebrate-wave { border-color: #e0464f; box-shadow: 0 0 30px #e0464f; animation-duration: 2s; }
+.celebrate.lesson .celebrate-wave.late { border-color: #7dffa4; box-shadow: 0 0 24px #3ddc84; }
+.celebrate.lesson .celebrate-viper { top: 40%; width: min(460px, 52vh); height: min(460px, 52vh); margin: calc(min(460px, 52vh) * -.55) 0 0 calc(min(460px, 52vh) * -.5); animation-duration: 7.5s; }
+.celebrate.lesson .celebrate-banner { top: auto; bottom: 9%; width: min(820px, 90vw); padding: 0; white-space: normal; background: none; border: 0; box-shadow: none; animation-duration: 7.5s; }
+.celebrate.lesson .celebrate-title { font-size: clamp(24px, 3.6vw, 42px); line-height: 1.18; letter-spacing: -.8px; text-wrap: balance; background-image: linear-gradient(100deg, #eafff0, #7dffa4 45%, #ff5a5f); filter: drop-shadow(0 4px 22px #000); }
+.celebrate-sign { margin-top: 14px; font: 600 12px -apple-system, system-ui, sans-serif; letter-spacing: .5px; color: #ff8a8e; }
+
+/* Several tabs on one screen. */
+.tile-body { flex: 1; display: flex; min-width: 0; min-height: 0; position: relative; }
+.tab-body.tile { position: absolute; flex: none; flex-direction: column; overflow: hidden; }
+.tile-head { flex: none; height: 24px; display: flex; align-items: center; gap: 7px; padding: 0 4px 0 10px; font-size: 11.5px; color: var(--muted); background: var(--chrome); border-bottom: 1px solid var(--border); white-space: nowrap; cursor: grab; user-select: none; }
+.tile.current .tile-head { color: var(--text); background: color-mix(in srgb, var(--accent) 13%, var(--raised)); border-bottom-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.tile-title, .tile-detail { overflow: hidden; text-overflow: ellipsis; }
+.tile-title { flex: 0 1 auto; }
+.tile-detail { flex: 0 2 auto; color: var(--muted); font-size: 11px; }
+.tile-head .spacer { flex: 1; }
+.tile-head button { padding: 0 6px; line-height: 17px; color: var(--muted); }
+.tile-line { position: absolute; z-index: 9; background: var(--border); }
+.tile-line::after { content: ''; position: absolute; inset: -3px; }
+.tile-line.row { width: 1px; cursor: col-resize; }
+.tile-line.column { height: 1px; cursor: row-resize; }
+.tile-line:hover { background: var(--accent); }
+.drop-hint { position: absolute; z-index: 10; pointer-events: none; display: grid; place-items: center; font-weight: 600; color: var(--text); background: color-mix(in srgb, var(--accent) 22%, transparent); border: 2px solid var(--accent); border-radius: 6px; }
+body.dragging:has(.drag-label) * { cursor: grabbing; }
+.drag-label { position: fixed; z-index: 40; pointer-events: none; padding: 3px 10px; font-size: 12px; border-radius: 8px; background: var(--raised); border: 1px solid var(--accent); box-shadow: 0 8px 22px #0008; }
+.tab-board { -webkit-app-region: no-drag; flex: none; display: flex; align-items: center; padding: 4px 7px; color: var(--muted); }
+.tab-board.on { color: var(--accent); background: var(--raised); }
+.tabs-side .tab.tiled:not(.active) { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+
+/* The load widget: over every pane, and you read the text behind it. */
+.load-widget { position: absolute; right: 18px; z-index: 12; width: 196px; padding: 6px 10px 9px; font-size: 11px; color: var(--text); pointer-events: none; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); background: color-mix(in srgb, var(--chrome) 78%, transparent); text-shadow: 0 0 3px var(--chrome), 0 0 3px var(--chrome); }
+.load-head { display: flex; align-items: center; gap: 2px; color: var(--muted); }
+.load-head span { flex: 1; }
+.load-head button { pointer-events: auto; padding: 0 5px; line-height: 16px; font-size: 10.5px; color: var(--muted); }
+.load-head button.on { color: var(--accent); }
+.load-row { display: grid; grid-template-columns: 50px 34px 1fr; align-items: baseline; row-gap: 2px; margin-top: 4px; font-variant-numeric: tabular-nums; --level: var(--accent); }
+.load-row.warm { --level: var(--eye); }
+.load-row.high { --level: var(--bad); }
+.load-row b { font-weight: 600; }
+.load-row.high b { color: var(--bad); }
+.load-size { text-align: right; font-size: 10px; color: var(--muted); }
+.load-bar { grid-column: 1 / -1; height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--text) 14%, transparent); }
+.load-bar i { display: block; height: 100%; border-radius: 2px; background: var(--level); transition: width .5s; }
+
+/* A picture over the terminal. */
+.overlay.picture { align-items: center; padding: 0; background: #000a; }
+.picture-card { display: flex; flex-direction: column; max-width: 92vw; max-height: 90vh; min-width: 420px; background: var(--raised); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: 0 24px 70px #000a; }
+.picture-card header { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.picture-card header b { overflow: hidden; text-overflow: ellipsis; }
+.picture-card header .spacer { flex: 1; }
+.picture-area { flex: 1; min-height: 120px; display: grid; place-items: center; overflow: auto; background: repeating-conic-gradient(#8882 0 25%, transparent 0 50%) 0 0 / 18px 18px, var(--bg); }
+.picture-area img { display: block; max-width: 92vw; max-height: calc(90vh - 44px); cursor: zoom-in; }
+.picture-area.full { place-items: start; }
+.picture-area.full img { max-width: none; max-height: none; cursor: zoom-out; }
+.picture-area p { padding: 24px; max-width: 420px; text-align: center; }

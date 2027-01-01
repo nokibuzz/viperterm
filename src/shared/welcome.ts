@@ -27,6 +27,16 @@ export interface News {
 /** Newest first. Add an entry for each release that has something to show. */
 export const NEWS: News[] = [
   {
+    version: '0.12.0',
+    items: [
+      { title: 'All tabs on one screen', text: '⌥⌘G, or the grid button under the tabs. Drag a tile by its title to move it, drag the lines to resize, or drag one tab from the list next to another. ⌥⌘G again: one tab at a time.' },
+      { title: 'Vipi tells you when another tab is done', text: 'It turns red when a command or an agent’s turn ends elsewhere. Click it to go there. Seven quick clicks call the big viper.' },
+      { title: 'Pictures from a path', text: '⌘+click the path of a picture, from any agent or tool, to see it right here. vt show photo.png does the same.' },
+      { title: 'Load widget', text: 'CPU, memory and disk over the corner of the terminal when either of the first two reaches 80%. The palette (⇧⌘P, Load widget) keeps it always or turns it off.' },
+      { title: 'Dev Inbox is off by default', text: 'Turn it on in the palette: Enable Dev Inbox.' },
+    ],
+  },
+  {
     version: '0.11.0',
     items: [{ title: 'Pictures in the terminal', text: 'Claude Code shows the images it reads right in the conversation, and imgcat and chafa work too. Open a new tab or restart claude to get them.' }],
   },

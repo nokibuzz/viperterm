@@ -41,6 +41,10 @@ export interface PaneHooks {
   changed(): void;
 }
 
+/** An agent without output for this long waits for you. */
+const QUIET_MS = 3000;
+const MIN_TURN_MS = 2000;
+
 /** One terminal pane: an xterm.js view, its process, and what the shell integration told us. */
 export class TermPane {
   readonly el = document.createElement('div');
@@ -64,6 +68,11 @@ export class TermPane {
   attention?: string;
   unseen?: 'done' | 'failed';
   lastOutput = 0;
+  /** Something ended here while you were elsewhere: a command, or an agent's turn. */
+  finished?: { at: number; text?: string; failed: boolean };
+  /** When the agent's current stretch of output began, and whether you saw its last part. */
+  private turnStart?: number;
+  private outputSeen = true;
   private images?: PlaceholderLayer;
   private graphics = new KittyFilter();
   exited?: number;
@@ -307,6 +316,7 @@ export class TermPane {
     const failed = exit !== undefined && exit !== 0;
     if (!this.hooks.isSeen(this.id)) {
       this.unseen = failed ? 'failed' : 'done';
+      this.finished = { at: rec.end, text: rec.text, failed };
       const limit = settingsRef.current?.notifyAfterSeconds ?? 15;
       if (limit > 0 && seconds >= limit) {
         notify(`${failed ? '✗' : '✓'} ${rec.text ?? 'Command'} ${failed ? `failed (exit ${exit})` : 'finished'}`, `${formatDuration(seconds)} · ${this.label()}`, this.id, failed);
@@ -405,7 +415,10 @@ export class TermPane {
   }
 
   write(data: string): void {
-    this.lastOutput = Date.now();
+    const now = Date.now();
+    if (this.turnStart === undefined || now - this.lastOutput >= QUIET_MS) this.turnStart = now;
+    this.lastOutput = now;
+    this.outputSeen = this.hooks.isSeen(this.id);
     if (!this.images) return this.term.write(data);
     const { text, commands } = this.graphics.push(data);
     for (const c of commands) this.images.apply(c);
@@ -421,8 +434,20 @@ export class TermPane {
     if (changed) this.hooks.changed();
   }
 
+  /** An agent that wrote for a while and went quiet, with nobody looking, finished its turn. Called every second. */
+  checkTurn(now = Date.now()): void {
+    if (this.turnStart === undefined || now - this.lastOutput < QUIET_MS) return;
+    const worked = this.lastOutput - this.turnStart;
+    this.turnStart = undefined;
+    // A short burst is a redraw (a resize, a clock in its status line), not work.
+    if (!this.agent || worked < MIN_TURN_MS || this.outputSeen || this.hooks.isSeen(this.id)) return;
+    this.finished = { at: now, failed: false };
+    this.hooks.changed();
+  }
+
   seen(): void {
-    if (this.attention || this.unseen) {
+    if (this.attention || this.unseen || this.finished) {
+      this.finished = undefined;
       this.attention = undefined;
       this.unseen = undefined;
       this.hooks.changed();
@@ -432,7 +457,7 @@ export class TermPane {
   status(now = Date.now()): PaneStatus {
     if (this.exited !== undefined) return 'exited';
     if (this.attention) return 'attention';
-    if (this.agent) return now - this.lastOutput < 3000 ? 'working' : 'your-turn';
+    if (this.agent) return now - this.lastOutput < QUIET_MS ? 'working' : 'your-turn';
     if (this.current || !isShell(this.fg)) return 'running';
     if (this.unseen) return this.unseen;
     return 'idle';

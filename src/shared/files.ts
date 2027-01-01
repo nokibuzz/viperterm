@@ -15,6 +15,13 @@ const TOKEN = /"([^"\n]+)"|'([^'\n]+)'|`([^`\n]+)`|((?:\\ |[^\s"'`()[\]{}<>|;,=]
 const POSITION = /(?::(\d+)(?::(\d+))?|#L(\d+)(?:-L?\d+)?)$/;
 const LOOKS_LIKE_PATH = /\/|^~$|^\.?[\w@+-][\w@+. -]*\.[A-Za-z][A-Za-z0-9]{0,9}$|^\.[A-Za-z][\w.-]+$/;
 
+/** Pictures ViperTerm can show by itself. */
+const PICTURE = 'png|jpe?g|gif|webp|bmp|svg|avif|ico|heic|heif|tiff?';
+const IS_PICTURE = new RegExp(`\\.(?:${PICTURE})$`, 'i');
+export const isPicture = (path: string) => IS_PICTURE.test(path);
+/** A picture's path printed bare, with spaces in it: "/Users/me/Documents/Screenshot 2027-01-01 at 10.00.png". */
+const SPACED_PICTURE = new RegExp(`(?<![^\\s"'\`(\\[:=])(?:~|\\.{1,2})?/[^\\n"'\`]*?\\.(?:${PICTURE})(?![\\w/])`, 'gi');
+
 /** Candidates only: the caller checks which of them exist before making them clickable. */
 export function findPaths(text: string, limit = 40): PathMatch[] {
   const out: PathMatch[] = [];
@@ -29,7 +36,17 @@ export function findPaths(text: string, limit = 40): PathMatch[] {
     if (path.length < 2 || path.length > 1024 || !LOOKS_LIKE_PATH.test(path) || /^\/+$/.test(path)) continue;
     const line = Number(pos?.[1] ?? pos?.[3]) || undefined;
     out.push({ start, end: start + raw.length, path, line, column: Number(pos?.[2]) || undefined });
-    if (out.length >= limit) break;
+    if (out.length >= limit) return out;
+  }
+  for (const m of text.matchAll(SPACED_PICTURE)) {
+    // "run /bin/x on /tmp/a b.png": the picture's path may start at any of the paths before its end.
+    for (const from of m[0].matchAll(/(?<!\S)(?:~|\.{1,2})?\/(?!\/)|^[^\s/]*\/(?!\/)/g)) {
+      const raw = m[0].slice(from.index);
+      if (!/\s/.test(raw)) continue;
+      if (out.length >= limit) return out;
+      const start = m.index + from.index;
+      out.push({ start, end: start + raw.length, path: raw.replace(/\\ /g, ' '), line: undefined, column: undefined });
+    }
   }
   return out;
 }

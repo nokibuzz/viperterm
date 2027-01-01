@@ -64,6 +64,7 @@ export function buildMenu(opts: { inboxEnabled: boolean; newWindow: () => void; 
         item('Links and Learning', 'CmdOrCtrl+Shift+L', 'toggle-links'),
         item('Guide', 'CmdOrCtrl+Shift+G', 'toggle-guide'),
         { type: 'separator' },
+        item('All Tabs on One Screen', 'CmdOrCtrl+Alt+G', 'toggle-board'),
         item('Tabs on the Side or Top', 'CmdOrCtrl+Shift+B', 'toggle-tab-bar'),
         { type: 'separator' },
         item('Previous Command', 'CmdOrCtrl+Up', 'prompt-prev'),

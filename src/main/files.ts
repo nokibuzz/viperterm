@@ -1,7 +1,10 @@
 import { execFile, spawn } from 'node:child_process';
 import { accessSync, closeSync, constants, existsSync, openSync, readSync, statSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { delimiter, extname, isAbsolute, join, resolve } from 'node:path';
+import { basename, delimiter, extname, isAbsolute, join, resolve } from 'node:path';
+import { isPicture } from '../shared/files.js';
+import type { PicturePreview } from '../shared/types.js';
 
 /**
  * Opening a file you clicked in the terminal. Terminal output is not trusted, so nothing a click could run is
@@ -18,6 +21,32 @@ export function resolvePath(cwd: string | undefined, path: string, home = homedi
     if (existsSync(full)) return full;
   }
   return undefined;
+}
+
+const PICTURE_TYPES: Record<string, string> = { '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.gif': 'gif', '.webp': 'webp', '.bmp': 'bmp', '.svg': 'svg+xml', '.avif': 'avif', '.ico': 'x-icon' };
+const MAX_PICTURE = 60 * 1024 * 1024;
+
+/**
+ * A picture for the preview, as a data: URL (the page may load nothing else). `convert` turns what Chromium
+ * cannot draw (HEIC, TIFF) into a PNG data: URL.
+ */
+export async function previewPicture(path: string, convert: (path: string) => Promise<string>): Promise<PicturePreview> {
+  const name = basename(path);
+  const fail = (error: string): PicturePreview => ({ ok: false, path, name, error });
+  if (!isPicture(path)) return fail('This is not a picture ViperTerm can show.');
+  try {
+    const st = await stat(path);
+    if (!st.isFile()) return fail('This is not a file.');
+    if (st.size > MAX_PICTURE) return fail('This picture is larger than 60 MB. Open it in its app instead.');
+    const type = PICTURE_TYPES[extname(path).toLowerCase()];
+    const url = type ? `data:image/${type};base64,${(await readFile(path)).toString('base64')}` : await convert(path);
+    return { ok: true, path, name, bytes: st.size, url };
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return fail('The file is gone.');
+    if (code === 'EPERM' || code === 'EACCES') return fail('ViperTerm may not read this folder. On a Mac, allow it in System Settings → Privacy & Security → Files and Folders.');
+    return fail('The picture could not be read.');
+  }
 }
 
 const DOCUMENTS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic', '.bmp', '.tif', '.tiff', '.mp4', '.mov', '.webm', '.mp3', '.wav', '.m4a', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.pages', '.numbers', '.key', '.zip']);

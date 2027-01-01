@@ -1,8 +1,8 @@
-import { parseFileUri } from '../shared/files.js';
+import { isPicture, parseFileUri } from '../shared/files.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { IMarker } from '@xterm/xterm';
 import { guessComponent, isDeployCommand, linksFor, parseDeploy, type ResolvedLink } from '../shared/envs.js';
-import { balance, mapPanes, neighbor, paneIds, parentDir, removePane, setRatio, splitPane } from '../shared/layout.js';
+import { balance, dropZone, grid, line, mapPanes, neighbor, paneIds, paneRects, parentDir, placeBeside, prune, removePane, setRatio, splitPane, swapPanes } from '../shared/layout.js';
 import { emptyTrail, popClosed, pushClosed, step, visit, type ClosedPane } from '../shared/panes.js';
 import { agentMatchesTool, normalizeUrl } from '../shared/osc.js';
 import { findTopic, TOPICS, type TopicId } from '../shared/quiz.js';
@@ -11,14 +11,17 @@ import { bookmarkGroups, findBookmark, hostMatches } from '../shared/links.js';
 import { effectiveEnvs, profileForFolder } from '../shared/profiles.js';
 import { THEME_NAMES, type BrowserState, type InboxStatus, type LayoutNode, type MenuAction, type SavedSession, type Settings } from '../shared/types.js';
 import { api } from './api.js';
+import { BoardLines, boardRects, DropHint, followPointer, TileHead, tileStyle, type TileDrag } from './Board.js';
 import { FindBar } from './FindBar.js';
 import { FocusMode } from './FocusMode.js';
 import { Celebrate, Vipi } from './Vipi.js';
-import { afterCommand, VIPI_QUIET_MS, vipiEvent, vipiMood, type Celebration, type VipiState } from '../shared/vipi.js';
+import { afterCommand, countClick, pickLesson, VIPI_QUIET_MS, vipiEvent, vipiMood, type Celebration, type VipiState } from '../shared/vipi.js';
 import { MatrixRain, Quiz, Snow, SnakeMini, TypeSprint } from './Fun.js';
 import { runSmoke } from './smoke.js';
 import { applyEvent, emptyInbox, needsYou, type InboxCard, type InboxSession, type InboxState } from './inbox.js';
 import { LayoutView } from './LayoutView.js';
+import { LoadWidget } from './LoadWidget.js';
+import { PictureView } from './PictureView.js';
 import { Palette, type PaletteItem } from './Palette.js';
 import { SidePanel, type ActivityEntry, type SideView } from './SidePanel.js';
 import snakeLogo from './assets/snake.png';
@@ -84,6 +87,14 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       return { fed: 0, skin: 0 };
     }
   });
+  const [picture, setPicture] = useState<string>();
+  const closePicture = useCallback(() => setPicture(undefined), []);
+  /** Tabs on one screen: a tree like a tab's splits, whose leaves are tab ids. Kept while it is switched off. */
+  const [board, setBoard] = useState<LayoutNode>();
+  const [boardOn, setBoardOn] = useState(false);
+  const [drag, setDrag] = useState<TileDrag>();
+  const workspace = useRef<HTMLDivElement>(null);
+  const vipiClicks = useRef<{ count: number; at: number; restedAt?: number; lesson?: string }>({ count: 0, at: 0 });
   const [celebration, setCelebration] = useState<Celebration & { at: number }>();
   const tries = useRef<Record<string, number>>({});
 
@@ -111,11 +122,14 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         openLink: (url, event) => {
           if (!withMod(event)) return;
           const file = parseFileUri(url);
-          if (file) api.openFile(file.path, { line: file.line, reveal: event.shiftKey });
+          if (file && isPicture(file.path) && !event.shiftKey) setPicture(file.path);
+          else if (file) api.openFile(file.path, { line: file.line, reveal: event.shiftKey });
           else if (/^(https?|mailto):/i.test(url)) openLinkRef.current(url, event.shiftKey);
         },
         openFile: ({ path, line, column }, event) => {
-          if (withMod(event)) api.openFile(path, { line, column, reveal: event.shiftKey });
+          if (!withMod(event)) return;
+          if (isPicture(path) && !line && !event.shiftKey) setPicture(path);
+          else api.openFile(path, { line, column, reveal: event.shiftKey });
         },
         onExit: (id) => closePaneRef.current(id, false),
         onVt: (id, args) => vtRef.current(id, args),
@@ -134,6 +148,11 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
 
   const activeTabObj = tabs[activeTab];
   const activePane = activeTabObj ? terminals.get(activeTabObj.active) : undefined;
+  // The screen with several tabs shows while one of its tabs is active; any other tab shows alone.
+  const liveBoard = prune(board, (id) => tabs.some((t) => t.id === id));
+  const shownBoard = boardOn && liveBoard?.type === 'split' && activeTabObj && paneIds(liveBoard).includes(activeTabObj.id) ? liveBoard : undefined;
+  const boardRef = useRef(shownBoard);
+  boardRef.current = shownBoard;
 
   const newTab = useCallback((opts: { cwd?: string; input?: string } = {}) => {
     const cwd = opts.cwd ?? (() => {
@@ -141,8 +160,12 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       return t ? terminals.get(t.active)?.cwd : undefined;
     })();
     const id = createPane({ ...opts, cwd });
+    const tabId = newId('t');
+    // With several tabs on the screen, a new one joins them.
+    const shown = boardRef.current;
+    if (shown) setBoard(addTile(shown, tabId, tabsRef.current[activeRef.current]?.id));
     setTabs((ts) => {
-      const next = [...ts, { id: newId('t'), layout: { type: 'pane', id } as LayoutNode, active: id }];
+      const next = [...ts, { id: tabId, layout: { type: 'pane', id } as LayoutNode, active: id }];
       setActiveTab(next.length - 1);
       return next;
     });
@@ -235,6 +258,86 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   };
 
   const balanceSplits = () => setTabs((ts) => ts.map((x, i) => (i === activeRef.current ? { ...x, layout: balance(x.layout) } : x)));
+
+  // ---- several tabs on one screen ----
+  const showTab = (id: string) => {
+    const i = tabsRef.current.findIndex((t) => t.id === id);
+    if (i >= 0) setActiveTab(i);
+  };
+  /** Halves `target`, or the largest tile, along its longer side. */
+  function addTile(node: LayoutNode, id: string, target?: string): LayoutNode {
+    const area = workspace.current?.getBoundingClientRect() ?? { width: 16, height: 10 };
+    const rects = paneRects(node);
+    const at = target && rects.has(target) ? target : [...rects].reduce((a, b) => (b[1].w * b[1].h > a[1].w * a[1].h + 1e-9 ? b : a))[0];
+    const r = rects.get(at)!;
+    // Terminal text is about twice as tall as it is wide.
+    return placeBeside(node, id, at, r.w * area.width > r.h * area.height * 1.3 ? 'right' : 'bottom');
+  }
+  const arrange = (make: (ids: string[]) => LayoutNode | undefined) => {
+    if (tabsRef.current.length < 2) return flash('Open a second tab first (⌘T)');
+    setBoard(make(tabsRef.current.map((t) => t.id)));
+    setBoardOn(true);
+  };
+  /** ⌥⌘G: every tab on one screen, in your arrangement if you made one; again: one tab at a time. */
+  const toggleBoard = () => {
+    if (boardRef.current) return setBoardOn(false);
+    const ids = tabsRef.current.map((t) => t.id);
+    const kept = prune(board, (id) => ids.includes(id));
+    if (!kept || kept.type === 'pane') return arrange(grid);
+    arrange(() => ids.filter((id) => !paneIds(kept).includes(id)).reduce<LayoutNode>((n, id) => addTile(n, id), kept));
+  };
+  const showAlone = (id: string) => {
+    showTab(id);
+    setBoardOn(false);
+  };
+  const removeTile = (id: string) => {
+    const shown = boardRef.current;
+    const rest = shown && removePane(shown, id);
+    if (!rest) return;
+    const ids = paneIds(rest);
+    if (tabsRef.current[activeRef.current]?.id === id) showTab(ids[0]);
+    setBoard(rest);
+  };
+  /** Drag a tile by its title, or a tab from the list, to a side of a tile (or to the middle: they swap). */
+  const grabTab = (id: string, e: React.PointerEvent, fromList: boolean) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button, input')) return;
+    const from = { x: e.clientX, y: e.clientY };
+    const before = tabsRef.current[activeRef.current]?.id;
+    const t = tabsRef.current.find((x) => x.id === id);
+    const label = (t && terminals.get(t.active)?.describe(t.name).title) ?? 'tab';
+    let now: TileDrag | undefined;
+    followPointer((ev) => {
+      if (!now) {
+        if (Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < 6) return;
+        // The press already showed the dragged tab: bring back what was on the screen, to drop it beside that.
+        if (fromList && !boardRef.current) {
+          const i = tabsRef.current.findIndex((x) => x.id === id);
+          const other = before !== id ? before : (tabsRef.current[i - 1] ?? tabsRef.current[i + 1])?.id;
+          if (other) showTab(other);
+        } else if (fromList && before) showTab(before);
+      }
+      const area = workspace.current!.getBoundingClientRect();
+      const x = (ev.clientX - area.left) / area.width;
+      const y = (ev.clientY - area.top) / area.height;
+      const over = [...boardRects(boardRef.current, tabsRef.current[activeRef.current]?.id)].find(([, r]) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+      now = { id, label, x: ev.clientX, y: ev.clientY };
+      if (over && over[0] !== id) {
+        const [target, r] = over;
+        now.target = target;
+        now.zone = dropZone((x - r.x) / r.w, (y - r.y) / r.h, !!boardRef.current && paneIds(boardRef.current).includes(id));
+      }
+      setDrag(now);
+    }, (dropped) => {
+      setDrag(undefined);
+      if (!now) return;
+      if (dropped && now.target && now.zone) {
+        const base: LayoutNode = boardRef.current ?? { type: 'pane', id: now.target };
+        setBoard(now.zone === 'swap' ? swapPanes(base, id, now.target) : placeBeside(base, id, now.target, now.zone));
+        setBoardOn(true);
+      }
+      showTab(id);
+    });
+  };
 
   const moveTab = (dir: -1 | 1) => {
     const from = activeRef.current;
@@ -387,6 +490,11 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         say(id, `→ ${pick.name}: ${pick.url}`);
         return openEnvLink(pick);
       }
+      case 'show': {
+        if (!rest[0]) return say(id, 'usage: vt show <picture>', true);
+        if (!isPicture(rest[0])) return say(id, `viperterm: not a picture: ${rest[0]}`, true);
+        return void api.findFiles(pane?.cwd, [rest[0]]).then(([file]) => (file ? setPicture(file) : say(id, `viperterm: no such file: ${rest[0]}`, true)));
+      }
       case 'notify':
         return api.notify('ViperTerm', rest.join(' ') || 'Done', id);
       case 'snow':
@@ -519,6 +627,9 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           return { id: newId('t'), layout, active: (st.active && ids.get(st.active)) || all[0], name: st.title };
         });
         setTabs(restored);
+        // Saved with the tabs' places instead of their ids, which are new on every start.
+        if (saved.board) setBoard(prune(mapPanes(saved.board, (p) => ({ type: 'pane', id: restored[Number(p.id)]?.id ?? '' })), Boolean));
+        setBoardOn(!!saved.boardOn);
         setActiveTab(Math.min(saved.activeTab ?? 0, restored.length - 1));
       } else newTab({ cwd: api.home });
     })();
@@ -532,11 +643,13 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         version: 1,
         activeTab,
         tabs: tabs.map((t) => ({ title: t.name, active: t.active, layout: mapPanes(t.layout, (p) => ({ type: 'pane', id: p.id, cwd: terminals.get(p.id)?.cwd })) })),
+        board: liveBoard && mapPanes(liveBoard, (p) => ({ type: 'pane', id: String(tabs.findIndex((t) => t.id === p.id)) })),
+        boardOn,
       };
       api.saveSession(s);
     }, 600);
     return () => clearTimeout(handle);
-  }, [tabs, activeTab, terminals, terminals.version]);
+  }, [tabs, activeTab, board, boardOn, terminals, terminals.version]);
 
   // ---- back and forward between the panes you used (⌥⌘[ and ⌥⌘]) ----
   const trail = useRef(emptyTrail());
@@ -552,11 +665,11 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
 
   // ---- focus the active pane, clear its badges ----
   useEffect(() => {
-    if (!activePane || palette || findFor || game || renaming || welcome) return;
+    if (!activePane || palette || findFor || game || renaming || welcome || picture) return;
     activePane.seen();
     const h = setTimeout(() => activePane.focus(), 0);
     return () => clearTimeout(h);
-  }, [activePane, palette, findFor, side, game, renaming, welcome]);
+  }, [activePane, palette, findFor, side, game, renaming, welcome, picture]);
 
   useEffect(() => {
     const on = () => setFocused(true);
@@ -574,7 +687,10 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
 
   // Status dots age (working → your turn), so re-render once a second.
   useEffect(() => {
-    const h = setInterval(() => tick((n) => n + 1), 1000);
+    const h = setInterval(() => {
+      for (const p of terminals.all()) p.checkTurn();
+      tick((n) => n + 1);
+    }, 1000);
     return () => clearInterval(h);
   }, []);
 
@@ -724,8 +840,11 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       case 'focus-up':
       case 'focus-down': {
         if (!t) return;
-        const n = neighbor(t.layout, t.active, a.slice(6) as 'left');
-        if (n) focusPane(n);
+        const dir = a.slice(6) as 'left';
+        const n = neighbor(t.layout, t.active, dir);
+        if (n) return void focusPane(n);
+        const tile = boardRef.current && neighbor(boardRef.current, t.id, dir);
+        if (tile) showTab(tile);
         return;
       }
       case 'next-tab':
@@ -775,6 +894,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         return void updateStep();
       case 'toggle-tab-bar':
         return toggleTabBar();
+      case 'toggle-board':
+        return toggleBoard();
       case 'pane-back':
         return goTrail(-1);
       case 'pane-forward':
@@ -799,6 +920,10 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       : [];
   const commandItems: PaletteItem[] = [
     { id: 'new-tab', label: 'New tab', hint: '⌘T', run: () => newTab() },
+    { id: 'board', label: shownBoard ? 'One tab at a time' : 'All tabs on one screen', hint: '⌥⌘G', run: toggleBoard },
+    { id: 'board-grid', label: 'Arrange all tabs: grid', hint: 'tabs on one screen', run: () => arrange(grid) },
+    { id: 'board-columns', label: 'Arrange all tabs: side by side', hint: 'tabs on one screen', run: () => arrange((ids) => line(ids, 'row')) },
+    { id: 'board-rows', label: 'Arrange all tabs: one below another', hint: 'tabs on one screen', run: () => arrange((ids) => line(ids, 'column')) },
     { id: 'split-right', label: 'Split right', hint: '⌘D', run: () => split('row') },
     { id: 'split-down', label: 'Split down', hint: '⇧⌘D', run: () => split('column') },
     ...(inboxEnabled ? [{ id: 'inbox', label: 'Toggle inbox panel', hint: '⌘I', run: () => toggleSide('inbox') }] : []),
@@ -829,6 +954,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       { id: 'di-doctor', label: 'Dev Inbox: doctor', run: () => runInTab(`${inboxCommand ?? 'dev-inbox'} doctor`) },
       { id: 'di-restart', label: 'Dev Inbox: restart the event stream', run: () => api.inboxRestart() },
     ] : []),
+    ...([['auto', 'from 80% CPU or memory'], ['always', 'always shown'], ['off', 'never shown']] as const).map(([m, text]) => ({ id: `load-${m}`, label: `Load widget: ${text}`, hint: settings.monitor === m ? 'current' : 'CPU, memory, disk', run: () => saveSettings({ monitor: m }) })),
     { id: 'art', label: `Viper background art: ${settings.backgroundArt ? 'on → turn off' : 'off → turn on'}`, run: () => saveSettings({ backgroundArt: !settings.backgroundArt }) },
     ...THEME_NAMES.map((th) => ({ id: `theme-${th}`, label: `Theme: ${th}`, hint: settings.theme === th ? 'current' : '', run: () => saveSettings({ theme: th }) })),
     { id: 'links', label: `Links open in: ${settings.links === 'browser' ? 'browser panel → switch to default browser' : 'default browser → switch to browser panel'}`, run: () => saveSettings({ links: settings.links === 'browser' ? 'external' : 'browser' }) },
@@ -902,6 +1028,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   }, []);
 
   const sideOpen = !!side;
+  const rects = shownBoard && paneRects(shownBoard);
   const sideTabs = settings.tabBar === 'side';
   const tabBar = (
     <TabBar
@@ -916,6 +1043,9 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       onClose={closeTab}
       onNew={() => newTab()}
       onNewAgent={() => setPalette('agents')}
+      tiled={shownBoard ? paneIds(shownBoard) : []}
+      onBoard={toggleBoard}
+      onGrab={(id, e) => grabTab(id, e, true)}
     />
   );
   return (
@@ -957,40 +1087,66 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       </div>
       <div className="main">
         {sideTabs && tabBar}
-        <div className="workspace">
+        <div className="workspace" ref={workspace}>
           {settings.vipi.enabled && activeTabObj && (() => {
             const panes = paneIds(activeTabObj.layout).map((pid) => terminals.get(pid)).filter(Boolean) as TermPane[];
+            const ended = terminals.all().filter((p) => p.finished && p !== activePane).sort((a, b) => a.finished!.at - b.finished!.at)[0];
+            const d = ended?.describe(tabs.find((t) => t.active === ended.id)?.name);
+            const finished = ended && { label: ended.finished!.text ?? [d?.title, d?.detail].filter(Boolean).join(' · '), failed: ended.finished!.failed };
             const mood = vipiMood({
               now: Date.now(),
               state: vipi,
               running: panes.some((p) => !!p.current || p.status() === 'working'),
               needsYou: attentionCount > 0,
+              finished: !!finished,
               lastActive: Math.max(0, ...terminals.all().map((p) => Math.max(p.lastOutput, p.last?.end ?? 0))),
             });
             const onClick = () => {
-              if (attentionCount) nextAttention();
               const clickedAt = Date.now();
+              const clicks = countClick(vipiClicks.current, clickedAt);
+              const restedAt = clicks.count === 1 ? vipi.clickedAt : vipiClicks.current.restedAt;
+              vipiClicks.current = { ...vipiClicks.current, ...clicks, restedAt, lesson: vipiClicks.current.lesson };
+              if (clicks.lesson) {
+                const lesson = pickLesson(vipiClicks.current.lesson);
+                vipiClicks.current.lesson = lesson;
+                setCelebration({ command: '', attempts: 1, lesson, at: clickedAt });
+                // The clicks were for the viper: they start no rest.
+                return setVipi((v) => ({ ...v, clickedAt: restedAt }));
+              }
+              // A click that takes you somewhere starts no rest either: the next tab to finish still shows.
+              if (attentionCount) return nextAttention();
+              if (ended) return void focusPane(ended.id);
               setVipi((v) => ({ ...v, clickedAt }));
             };
-            return <Vipi name={settings.vipi.name} state={vipi} mood={mood} onClick={onClick} />;
+            return <Vipi name={settings.vipi.name} state={vipi} mood={mood} finished={finished} onClick={onClick} />;
           })()}
-          {tabs.map((t, i) => (
-            <div key={t.id} className={`tab-body ${t.zoomed ? 'zoom' : ''}`} style={{ display: i === activeTab ? 'flex' : 'none' }}>
+          {tabs.map((t, i) => {
+            const rect = rects?.get(t.id);
+            const pane = terminals.get(t.active);
+            return (
+            <div key={t.id} className={`tab-body ${t.zoomed ? 'zoom' : ''} ${rect ? 'tile' : ''} ${i === activeTab ? 'current' : ''}`} style={rect ? { display: 'flex', ...tileStyle(rect) } : { display: i === activeTab ? 'flex' : 'none' }} data-tile={rect ? t.id : undefined}>
+              {rect && <TileHead {...(pane?.describe(t.name) ?? { title: t.name ?? 'shell' })} status={pane?.status() ?? 'idle'} onGrab={(e) => { showTab(t.id); grabTab(t.id, e, false); }} onAlone={() => showAlone(t.id)} onRemove={() => removeTile(t.id)} />}
+              <div className="tile-body">
               <LayoutView
                 zoomed={t.zoomed}
                 node={t.layout}
                 terminals={terminals}
-                active={t.active}
+                active={i === activeTab ? t.active : ''}
                 onFocus={(id) => {
-                  if (id !== t.active) focusPane(id);
+                  if (id !== t.active || i !== activeRef.current) focusPane(id);
                   else terminals.get(id)?.seen();
                 }}
                 onRatio={(path, r) => setTabs((ts) => ts.map((x) => (x.id === t.id ? { ...x, layout: setRatio(x.layout, path, r) } : x)))}
                 findFor={findFor}
                 findBar={findFor && terminals.get(findFor) ? <FindBar pane={terminals.get(findFor)!} onClose={() => setFindFor(undefined)} /> : null}
               />
+              </div>
             </div>
-          ))}
+            );
+          })}
+          {shownBoard && <BoardLines board={shownBoard} onRatio={(path, r) => setBoard(setRatio(shownBoard, path, r))} />}
+          {drag && <DropHint drag={drag} rects={boardRects(shownBoard, activeTabObj?.id)} />}
+          <LoadWidget mode={settings.monitor} top={(shownBoard ? 34 : 10) + (findFor ? 44 : 0)} setMode={(monitor) => saveSettings({ monitor })} />
         </div>
         {side && (
           <SidePanel
@@ -1006,7 +1162,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
             openCard={openCard}
             focusSession={focusSession}
             browser={browser}
-            browserCovered={!!palette || !!game || !!welcome}
+            browserCovered={!!palette || !!game || !!welcome || !!picture}
             activity={activity}
             showCommand={showCommand}
             envs={envs}
@@ -1110,6 +1266,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       )}
       {toast && <div className="toast" data-toast>{toast}</div>}
       {celebration && <Celebrate c={celebration} onDone={() => setCelebration(undefined)} />}
+      {picture && <PictureView path={picture} onClose={closePicture} />}
       {fx.snow && <Snow />}
       {fx.matrix && <MatrixRain />}
       {game === 'quiz' && <Quiz topic={quizTopic} onClose={() => setGame(undefined)} />}

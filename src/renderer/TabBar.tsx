@@ -35,6 +35,11 @@ export function TabBar(props: {
   onClose: (index: number) => void;
   onNew: () => void;
   onNewAgent: () => void;
+  /** Tabs that are on one screen now. */
+  tiled: string[];
+  onBoard: () => void;
+  /** A press on a tab: it may become a drag onto the screen. */
+  onGrab: (id: string, e: React.PointerEvent) => void;
 }) {
   const { side, tabs, activeTab, terminals, renaming, setRenaming } = props;
   const [width, setWidth] = useState(() => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Number(localStorage.getItem('tabsWidth')) || 230)));
@@ -75,10 +80,11 @@ export function TabBar(props: {
     return (
       <div
         key={t.id}
-        className={`tab ${i === activeTab ? 'active' : ''} ${status}`}
+        className={`tab ${i === activeTab ? 'active' : ''} ${props.tiled.includes(t.id) ? 'tiled' : ''} ${status}`}
+        onPointerDown={(e) => props.onGrab(t.id, e)}
         onMouseDown={() => props.onSelect(i)}
         onDoubleClick={() => setRenaming(t.id)}
-        title={`${tip}\nDouble-click to rename (⇧⌘R)`}
+        title={`${tip}\nDouble-click to rename (⇧⌘R) · drag it onto the terminal to see both`}
         data-tab-title={d.title}
         style={{ '--tint': iconColor(icon) } as React.CSSProperties}
       >
@@ -137,12 +143,18 @@ export function TabBar(props: {
       ✦ agent
     </button>
   );
+  const board = (
+    <button className={`tab-board ${props.tiled.length ? 'on' : ''}`} onClick={props.onBoard} title={props.tiled.length ? 'One tab at a time (⌥⌘G)' : 'All tabs on one screen (⌥⌘G)'} aria-pressed={!!props.tiled.length} data-board-button>
+      <svg viewBox="0 0 14 14" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.3"><rect x="1" y="1" width="5" height="5" rx="1" /><rect x="8" y="1" width="5" height="5" rx="1" /><rect x="1" y="8" width="5" height="5" rx="1" /><rect x="8" y="8" width="5" height="5" rx="1" /></svg>
+    </button>
+  );
   if (!side) {
     return (
       <div className="tabs">
         {items}
         {newTab}
         {newAgent}
+        {board}
       </div>
     );
   }
@@ -151,6 +163,7 @@ export function TabBar(props: {
       <div className="tabs-list" ref={list}>{items}</div>
       <div className="tabs-foot">
         {newTab}
+        {board}
         {newAgent}
       </div>
       <div className="tabs-drag" onPointerDown={onDrag} />

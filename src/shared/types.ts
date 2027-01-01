@@ -4,6 +4,7 @@ import { DEFAULT_VIPI, type VipiSettings } from './vipi.js';
 import { DEFAULT_ENVS, type EnvSettings } from './envs.js';
 import { DEFAULT_BOOKMARKS, type BookmarkSettings } from './links.js';
 import { DEFAULT_SKILL_PACKS, type TabIconId } from './tabs.js';
+import type { MonitorMode, SystemStats } from './monitor.js';
 import type { StoredProfile } from './profiles.js';
 import type { UpdateState } from './update.js';
 import type { Welcome } from './welcome.js';
@@ -22,7 +23,8 @@ export interface Settings {
   tabBar: TabBarPlace;
   /** Ask GitHub for a newer version on start and every six hours. Off: only when you click Update. */
   checkUpdates: boolean;
-  /** 2 since 0.5.1: graphite became the default theme. 3 since 0.9.1: links open in your default browser. */
+  /** 2 since 0.5.1: graphite became the default theme. 3 since 0.9.1: links open in your default browser.
+   *  4 since 0.12.0: Dev Inbox is off until you turn it on. */
   settingsVersion: number;
   /** Shell to run. Default: $SHELL, then /bin/zsh. */
   shell?: string;
@@ -71,6 +73,8 @@ export interface Settings {
   browser: BrowserSettings;
   /** Vipi on the status line, and the celebration when a long command passes after failing. */
   vipi: VipiSettings;
+  /** The load widget over the terminal: "auto" (from 80%), "always" or "off". */
+  monitor: MonitorMode;
 }
 
 export interface FocusSettings {
@@ -155,7 +159,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'graphite',
   tabBar: 'side',
   checkUpdates: true,
-  settingsVersion: 3,
+  settingsVersion: 4,
   shellIntegration: true,
   shellAssist: { autosuggest: true, highlight: true, autocorrect: true, completion: true, tools: true },
   links: 'external',
@@ -172,10 +176,11 @@ export const DEFAULT_SETTINGS: Settings = {
   environments: DEFAULT_ENVS,
   profiles: [],
   activeProfile: '',
-  devInbox: { enabled: true },
+  devInbox: { enabled: false },
   focus: DEFAULT_FOCUS,
   browser: { app: '', external: [], entraSso: true, integratedAuth: [] },
   vipi: DEFAULT_VIPI,
+  monitor: 'auto',
 };
 
 export interface GitInfo {
@@ -217,7 +222,13 @@ export interface SavedSession {
   version: 1;
   tabs: SavedTab[];
   activeTab: number;
+  /** Tabs side by side: each leaf's id is the tab's index in `tabs`. */
+  board?: LayoutNode;
+  boardOn?: boolean;
 }
+
+/** A picture to show over the terminal. */
+export type PicturePreview = { ok: true; path: string; name: string; bytes: number; url: string } | { ok: false; path: string; name: string; error: string };
 
 /** The Dev Inbox `events` contract (JSON lines). Keep in step with dev-inbox/src/commands/watch.ts. */
 export type InboxEvent =
@@ -365,6 +376,7 @@ export type MenuAction =
   | 'pane-back'
   | 'pane-forward'
   | 'go-to'
+  | 'toggle-board'
   | `tab-${number}`;
 
 export interface ViperApi {
@@ -411,6 +423,9 @@ export interface ViperApi {
   /** For each printed path, the file it means from that folder, or null. */
   findFiles(cwd: string | undefined, paths: string[]): Promise<(string | null)[]>;
   openFile(path: string, at: { line?: number; column?: number; reveal?: boolean }): void;
+  /** Reads a picture on this computer, as a data: URL. */
+  previewPicture(path: string): Promise<PicturePreview>;
+  systemStats(): Promise<SystemStats>;
   onMenu(cb: (a: MenuAction) => void): () => void;
 
   inboxStatus(): Promise<InboxStatus>;

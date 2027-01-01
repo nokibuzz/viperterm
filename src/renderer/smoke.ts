@@ -425,8 +425,160 @@ async function runDemo(ctx: () => SmokeCtx): Promise<void> {
   api.smokeResult({ ok: true, demo: true, layout: { split: box('.tab-body:not([style*=none]) .split, .tab-body:not([style*=none]) .split-child, .tab-body:not([style*=none]) .pane, .tab-body:not([style*=none]) .pane-term, .tab-body:not([style*=none]) .xterm') }, passed: 0, total: 0, seconds: Math.round((Date.now() - t0) / 1000), checks: [] });
 }
 
+/** Tabs on one screen, Vipi's news from another tab, its lesson, the picture view and the load widget. */
+async function runTileChecks(ctx: () => SmokeCtx, p: TermPane, check: (name: string, ok: unknown, detail?: unknown) => void): Promise<void> {
+  const tabs = () => ctx().getTabs();
+  const act = (a: MenuAction) => ctx().actions.current(a);
+  const start = tabs().length;
+  const mood = () => document.querySelector('[data-vipi]')?.getAttribute('data-vipi');
+  const open = async () => {
+    const n = ctx().terminals.all().length;
+    act('new-tab');
+    return until(() => ctx().terminals.all().length > n && ctx().terminals.all().at(-1)!.prompts.length > 0 && ctx().terminals.all().at(-1), 15000);
+  };
+  const tiles = () => [...document.querySelectorAll<HTMLElement>('.tab-body.tile')];
+  const box = (e: Element) => e.getBoundingClientRect();
+  const tileOf = (q: TermPane) => q.el.closest<HTMLElement>('.tab-body')!;
+  const drag = async (from: Element, to: { x: number; y: number }, shot?: string) => {
+    const r = box(from);
+    const at = { clientX: r.left + 40, clientY: r.top + r.height / 2 };
+    const fire = (type: string, target: EventTarget, xy: { clientX: number; clientY: number }) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, ...xy }));
+    fire('pointerdown', from, at);
+    from.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, ...at }));
+    await sleep(60);
+    for (let i = 1; i <= 4; i++) {
+      fire('pointermove', window, { clientX: at.clientX + ((to.x - at.clientX) * i) / 4, clientY: at.clientY + ((to.y - at.clientY) * i) / 4 });
+      await sleep(60);
+    }
+    if (shot) await api.smokeShot(shot);
+    fire('pointerup', window, { clientX: to.x, clientY: to.y });
+    await sleep(250);
+  };
+
+  const second = (await open())!;
+  const colsAlone = second.term.cols;
+  // A tab dragged from the list goes beside the one on the screen.
+  act('tab-1');
+  await sleep(200);
+  const area = box(document.querySelector('.workspace')!);
+  await drag(document.querySelectorAll('.tab')[start], { x: area.right - 30, y: area.top + area.height / 2 }, 'tiles-drop');
+  check('a tab dragged from the list shows beside the current one', tiles().length === 2 && box(tileOf(second)).left > box(tileOf(p)).left + 50, tiles().length);
+  check('both terminals fit their tiles', await until(() => second.term.cols < colsAlone * 0.6, 3000), { colsAlone, cols: second.term.cols });
+  const third = (await open())!;
+  check('a new tab joins the screen', await until(() => tiles().length === 3, 2000), tiles().length);
+  act('toggle-board');
+  check('⌥⌘G goes back to one tab at a time', await until(() => !tiles().length && [...document.querySelectorAll<HTMLElement>('.tab-body')].filter((e) => e.offsetParent).length === 1, 2000));
+  const fourth = (await open())!;
+  const fifth = (await open())!;
+  act('toggle-board');
+  check('⌥⌘G shows every tab, also those opened since', await until(() => tiles().length === start + 4, 2000), tiles().length);
+  ctx().setPalette('commands');
+  const choose = async (label: string) => {
+    const item = await until(() => [...document.querySelectorAll('.palette-item .label')].find((e) => e.textContent === label), 2000);
+    item?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  };
+  await choose('Arrange all tabs: grid');
+  await sleep(500);
+  for (const [q, cmd] of [[p, 'ls -la /'], [second, 'git -C /tmp/vtsmoke-repo log --oneline 2>/dev/null || date'], [third, 'df -h'], [fourth, 'uptime'], [fifth, 'ps | head']] as const) api.ptyWrite(q.id, `clear; ${cmd}\r`);
+  await sleep(1200);
+  await api.smokeShot('tiles');
+  const overlap = tiles().some((a, i) => tiles().some((b, j) => i < j && box(a).left < box(b).right - 2 && box(b).left < box(a).right - 2 && box(a).top < box(b).bottom - 2 && box(b).top < box(a).bottom - 2));
+  check('the grid covers the screen without overlaps', !overlap && Math.abs(tiles().reduce((n, e) => n + box(e).width * box(e).height, 0) / (area.width * area.height) - 1) < 0.02);
+  // Middle of a tile: the two swap. A line between tiles resizes them.
+  const [a, b] = [box(tileOf(p)), box(tileOf(fifth))];
+  await drag(tileOf(p).querySelector('[data-tile-head]')!, { x: b.left + b.width / 2, y: b.top + b.height / 2 });
+  check('a tile dropped on the middle of another swaps with it', Math.abs(box(tileOf(p)).left - b.left) < 2 && Math.abs(box(tileOf(fifth)).left - a.left) < 2);
+  const lineEl = document.querySelector('[data-tile-line=root]')!;
+  const before = box(tileOf(fifth)).height;
+  await drag(lineEl, { x: area.left + 60, y: area.top + area.height * 0.7 });
+  check('dragging the line between tiles resizes them', box(tileOf(fifth)).height > before * 1.2, { before, after: box(tileOf(fifth)).height });
+  fifth.el.closest('.pane')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  check('a click on a tile makes it the current tab', await until(() => tileOf(fifth).classList.contains('current') && fifth.el.contains(document.activeElement), 2000));
+  tileOf(fifth).querySelector<HTMLElement>('[data-tile-head] button')?.click();
+  check('⤢ shows one tab alone', await until(() => !tiles().length && tileOf(fifth).offsetParent, 2000));
+
+  // Vipi: another tab is done. Red, and a click goes there.
+  await until(() => fifth.el.contains(document.activeElement), 2000);
+  const goThere = async () => {
+    document.querySelector<HTMLElement>('[data-vipi]')?.click();
+    return until(() => tileOf(second).offsetParent && mood() !== 'finished', 2000);
+  };
+  for (const q of ctx().terminals.all()) q.seen();
+  await until(() => mood() !== 'finished', 2000);
+  api.ptyWrite(second.id, 'clear; sleep 1\r');
+  check('Vipi turns red when a command in another tab is done', await until(() => mood() === 'finished', 5000) && document.querySelector('.vipi-bubble')?.textContent?.includes('is done'), [mood(), document.querySelector('.vipi-bubble')?.textContent]);
+  await sleep(300);
+  await api.smokeShot('vipi-finished');
+  check('a click on Vipi goes to that tab', await goThere(), mood());
+  act('tab-9');
+  await sleep(1400);
+  // An agent's turn: output for a while, then silence.
+  second.agent = 'Claude Code';
+  for (let i = 0; i < 12; i++) {
+    second.write('.');
+    second.agent = 'Claude Code';
+    await sleep(250);
+  }
+  const keep = setInterval(() => (second.agent = 'Claude Code'), 50);
+  check('Vipi turns red when an agent in another tab finishes its turn', await until(() => mood() === 'finished', 7000), mood());
+  clearInterval(keep);
+  check('the next news shows right after a click', await goThere(), mood());
+  act('tab-9');
+  await sleep(1500);
+  const resting = mood() === 'content';
+  for (let i = 0; i < 7; i++) {
+    document.querySelector<HTMLElement>('[data-vipi]')?.click();
+    await sleep(120);
+  }
+  check('seven clicks on Vipi bring the viper and a lesson', await until(() => (document.querySelector('[data-celebrate=lesson] .celebrate-title')?.textContent?.length ?? 0) > 20, 2000));
+  await sleep(1900);
+  await api.smokeShot('lesson');
+  check('the seven clicks start no rest', mood() !== 'yum' && (mood() === 'content') === resting, mood());
+  await until(() => !document.querySelector('[data-celebrate]'), 9000);
+
+  // Pictures: a path with spaces, as an agent prints it.
+  const red = 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAALUlEQVR4nO3NMQkAAAwDsPo3vckolED+5JKKzioWi8VisVgsFovFYrFYLB6NH6r1OhvW1o1iAAAAAElFTkSuQmCC';
+  api.ptyWrite(fifth.id, `clear; mkdir -p "/tmp/vtsmoke pics"; echo ${red} | base64 -d > "/tmp/vtsmoke pics/My photo 1.png"; echo "Saved to /tmp/vtsmoke pics/My photo 1.png"\r`);
+  await until(() => /^Saved to/m.test(screen(fifth)), 4000);
+  await sleep(300);
+  const screenEl = fifth.term.element!.querySelector<HTMLElement>('.xterm-screen')!;
+  const buf = fifth.term.buffer.active;
+  const row = Array.from({ length: fifth.term.rows }, (_, i) => i).find((i) => buf.getLine(buf.viewportY + i)?.translateToString(true).startsWith('Saved to')) ?? 0;
+  const s = box(screenEl);
+  const at = { bubbles: true, composed: true, button: 0, clientX: s.left + (s.width / fifth.term.cols) * 27.5, clientY: s.top + (s.height / fifth.term.rows) * (row + 0.5), ...(api.platform === 'darwin' ? { metaKey: true } : { ctrlKey: true }) };
+  for (const type of ['mousemove', 'mousedown', 'mouseup']) {
+    screenEl.dispatchEvent(new MouseEvent(type, at));
+    await sleep(200);
+  }
+  check('⌘+click on a picture path with spaces shows the picture', await until(() => document.querySelector('[data-picture=shown]') && document.querySelector('.picture-card header')?.textContent?.includes('40 × 40'), 4000), document.querySelector('.picture-card')?.textContent);
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  check('Escape closes it and the keyboard is back in the terminal', await until(() => !document.querySelector('[data-picture]') && fifth.el.contains(document.activeElement), 2000));
+  const shown = (await api.settings()).monitor;
+  ctx().saveSettings({ monitor: 'always' });
+  check('the load widget shows CPU, memory and disk', await until(() => ['CPU', 'Memory', 'Disk'].every((n) => /\d%/.test(document.querySelector(`[data-load=${n}] b`)?.textContent ?? '')), 7000), document.querySelector('[data-load-widget]')?.textContent);
+  check('the mouse goes through the widget to the terminal', (() => { const w = box(document.querySelector('.load-row')!); return document.elementFromPoint(w.left + 20, w.top + 6)?.closest('.term-host'); })());
+  const shot = fifth;
+  api.ptyWrite(shot.id, "clear; for i in 1 2 3 4 5 6; do printf '%0.sviper ' {1..40}; echo; done; vt show \"/tmp/vtsmoke pics/none.png\"\r");
+  check('vt show explains a missing file', await until(() => screen(shot).includes('no such file'), 3000));
+  await api.smokeShot('load-widget');
+  ctx().saveSettings({ monitor: 'off' });
+  check('the widget can be turned off', await until(() => !document.querySelector('[data-load-widget]'), 2000));
+  ctx().saveSettings({ monitor: shown });
+  while (tabs().length > start) {
+    const n = tabs().length;
+    act('tab-9');
+    await sleep(100);
+    act('close');
+    if (!(await until(() => tabs().length < n, 4000))) break;
+  }
+  act('tab-1');
+  await sleep(300);
+}
+
 export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
-  if (api.smokeDemo) return api.smokeDemoKind === 'gif' ? runGifDemo(ctx) : api.smokeDemoKind === 'promo' ? runPromoDemo(ctx) : runDemo(ctx);
+  // The demo scenes show the Inbox, which is off until you turn it on.
+  if (api.smokeDemo && api.smokeDemoKind !== 'tiles') ctx().saveSettings({ devInbox: { ...(await api.settings()).devInbox, enabled: true } });
+  if (api.smokeDemo && api.smokeDemoKind !== 'tiles') return api.smokeDemoKind === 'gif' ? runGifDemo(ctx) : api.smokeDemoKind === 'promo' ? runPromoDemo(ctx) : runDemo(ctx);
   const checks: { name: string; ok: boolean; detail?: unknown }[] = [];
   const check = (name: string, ok: unknown, detail?: unknown) => checks.push({ name, ok: !!ok, detail });
   const t0 = Date.now();
@@ -439,6 +591,14 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     const p = first;
     check('shell starts and shows a prompt', await until(() => p.prompts.length > 0, 20000), { ms: Date.now() - t0 });
     check('shell integration is active', p.integration);
+    if (api.smokeDemoKind === 'tiles') {
+      // VIPERTERM_DEMO=tiles: only the checks of tabs on one screen, Vipi, pictures and the load widget.
+      clickButton('Not now');
+      await runTileChecks(ctx, p, check);
+      return api.smokeResult({ ok: checks.every((c) => c.ok), passed: checks.filter((c) => c.ok).length, total: checks.length, seconds: Math.round((Date.now() - t0) / 1000), checks });
+    }
+    if (!api.smokeInbox) check('Dev Inbox is off until you turn it on', !(await api.settings()).devInbox.enabled && !document.querySelector('button[title^="Inbox"]'));
+    ctx().saveSettings({ devInbox: { ...(await api.settings()).devInbox, enabled: true } });
 
     // The first-install tour: every step, the tab choice, then Skip. After it, the news and the update button.
     const tourStep = () => document.querySelector('[data-welcome=tour]')?.getAttribute('data-step');
@@ -987,6 +1147,8 @@ export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
     check('enabling Inbox restores the button and stream', await until(() => document.querySelector('button[title^="Inbox"]') && (!api.smokeInbox || ctx().inboxRef.current.cards.size > 0), 15000));
     await chooseCommand('Theme: graphite');
     check('switching away restores normal contrast', await until(() => p.term.options.minimumContrastRatio === 1, 2000));
+
+    await runTileChecks(ctx, p, check);
 
     // Looks: panels, themes and fun modes, each with a screenshot.
     await run('clear; ls -G / ; git -C /tmp/vtsmoke-repo status --short');

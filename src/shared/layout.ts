@@ -34,7 +34,7 @@ export function mapPanes(node: LayoutNode, fn: (p: Extract<LayoutNode, { type: '
   return { ...node, a: mapPanes(node.a, fn), b: mapPanes(node.b, fn) };
 }
 
-interface Rect {
+export interface Rect {
   x: number;
   y: number;
   w: number;
@@ -85,4 +85,70 @@ export function balance(node: LayoutNode): LayoutNode {
   if (node.type === 'pane') return node;
   const a = span(node.a, node.dir);
   return { ...node, ratio: a / (a + span(node.b, node.dir)), a: balance(node.a), b: balance(node.b) };
+}
+
+/*
+ * The same tree also arranges whole tabs on one screen: there each leaf is a tab, not a pane.
+ */
+
+const leaf = (id: string): LayoutNode => ({ type: 'pane', id });
+
+/** All ids in one row ("row") or one column ("column"), equal sizes. */
+export function line(ids: string[], dir: 'row' | 'column'): LayoutNode | undefined {
+  if (!ids.length) return undefined;
+  return balance(ids.slice(1).reduce<LayoutNode>((a, id) => ({ type: 'split', dir, a, b: leaf(id), ratio: 0.5 }), leaf(ids[0])));
+}
+
+/** A grid as square as it gets; the upper rows take the extra ones (five: three above, two below). */
+export function grid(ids: string[]): LayoutNode | undefined {
+  const cols = Math.ceil(Math.sqrt(ids.length));
+  const count = Math.ceil(ids.length / cols);
+  const rows: LayoutNode[] = [];
+  for (let r = 0, at = 0; r < count; r++) {
+    const size = Math.ceil((ids.length - at) / (count - r));
+    rows.push(line(ids.slice(at, at + size), 'row')!);
+    at += size;
+  }
+  if (!rows.length) return undefined;
+  return rows.slice(1).reduce((a, b, i) => ({ type: 'split', dir: 'column', a, b, ratio: (i + 1) / (i + 2) }), rows[0]);
+}
+
+/** Keeps only the leaves `keep` accepts. Undefined when none is left. */
+export function prune(node: LayoutNode | undefined, keep: (id: string) => boolean): LayoutNode | undefined {
+  return node && paneIds(node).filter((id) => !keep(id)).reduce<LayoutNode | undefined>((n, id) => n && removePane(n, id), node);
+}
+
+export type Side = 'left' | 'right' | 'top' | 'bottom';
+
+/** Puts `id` on one side of `target`, taking it from where it was. */
+export function placeBeside(node: LayoutNode, id: string, target: string, side: Side): LayoutNode {
+  if (id === target) return node;
+  const rest = removePane(node, id);
+  if (!rest || !paneIds(rest).includes(target)) return node;
+  const dir = side === 'left' || side === 'right' ? 'row' : 'column';
+  return mapPanes(rest, (p) => {
+    if (p.id !== target) return p;
+    const [a, b] = side === 'left' || side === 'top' ? [leaf(id), p] : [p, leaf(id)];
+    return { type: 'split', dir, a, b, ratio: 0.5 };
+  });
+}
+
+export function swapPanes(node: LayoutNode, a: string, b: string): LayoutNode {
+  return mapPanes(node, (p) => (p.id === a ? { ...p, id: b } : p.id === b ? { ...p, id: a } : p));
+}
+
+/** Where a tile dropped at (x, y), 0–1 inside the target, goes: the middle swaps, else the nearest side. */
+export function dropZone(x: number, y: number, canSwap: boolean): Side | 'swap' {
+  if (canSwap && Math.abs(x - 0.5) < 0.2 && Math.abs(y - 0.5) < 0.2) return 'swap';
+  const sides: [Side, number][] = [['left', x], ['right', 1 - x], ['top', y], ['bottom', 1 - y]];
+  return sides.reduce((best, s) => (s[1] < best[1] ? s : best))[0];
+}
+
+/** The lines between the tiles: `path` names the split for setRatio, `box` is the area it divides. */
+export function splitLines(node: LayoutNode, box: Rect = { x: 0, y: 0, w: 1, h: 1 }, path = ''): { path: string; dir: 'row' | 'column'; ratio: number; box: Rect }[] {
+  if (node.type === 'pane') return [];
+  const { dir, ratio } = node;
+  const a: Rect = dir === 'row' ? { ...box, w: box.w * ratio } : { ...box, h: box.h * ratio };
+  const b: Rect = dir === 'row' ? { ...box, x: box.x + a.w, w: box.w - a.w } : { ...box, y: box.y + a.h, h: box.h - a.h };
+  return [{ path, dir, ratio, box }, ...splitLines(node.a, a, `${path}a`), ...splitLines(node.b, b, `${path}b`)];
 }

@@ -4,6 +4,7 @@ import { normalizeEnvs } from '../shared/envs.js';
 import { normalizeBookmarks } from '../shared/links.js';
 import { isSkillPack } from '../shared/tabs.js';
 import { parseProfile, type StoredProfile } from '../shared/profiles.js';
+import { MONITOR_MODES } from '../shared/monitor.js';
 import { DEFAULT_VIPI, type VipiSettings } from '../shared/vipi.js';
 import { DEFAULT_FOCUS, DEFAULT_SETTINGS, MUSIC_EXTENSIONS, THEME_NAMES, type BrowserSettings, type FocusSettings, type Settings, type ShellAssist } from '../shared/types.js';
 
@@ -17,9 +18,20 @@ export function readSettings(file: string): Settings {
     if ((raw.settingsVersion ?? 1) < 2 && (raw.theme === 'viper' || raw.theme === undefined)) raw.theme = 'graphite';
     // Up to 0.9.0 links opened in the browser panel by default. They move once to your default browser.
     if ((raw.settingsVersion ?? 1) < 3 && raw.links === 'browser') raw.links = 'external';
-    return mergeSettings(DEFAULT_SETTINGS, { ...raw, settingsVersion: 3 });
+    // Up to 0.11.0 Dev Inbox was on by default. It turns off once, unless you set it up with your own command.
+    if ((raw.settingsVersion ?? 1) < 4 && raw.devInbox?.enabled && !raw.devInbox.command && !(raw as { command?: unknown }).command) raw.devInbox = { ...raw.devInbox, enabled: false };
+    return mergeSettings(DEFAULT_SETTINGS, { ...raw, settingsVersion: DEFAULT_SETTINGS.settingsVersion });
   } catch {
     return { ...DEFAULT_SETTINGS };
+  }
+}
+
+/** True when the file is from an older version: save it once, so a one-time change is not made on every start. */
+export function needsUpgrade(file: string): boolean {
+  try {
+    return ((JSON.parse(readFileSync(file, 'utf8')) as Partial<Settings>).settingsVersion ?? 1) < DEFAULT_SETTINGS.settingsVersion;
+  } catch {
+    return false;
   }
 }
 
@@ -39,6 +51,7 @@ export function mergeSettings(base: Settings, patch: Partial<Settings>): Setting
   out.shellAssist = normalizeAssist({ ...base.shellAssist, ...(patch.shellAssist ?? {}) });
   out.browser = normalizeBrowser({ ...base.browser, ...(patch.browser ?? {}) });
   out.vipi = normalizeVipi({ ...base.vipi, ...(patch.vipi ?? {}) });
+  if (!MONITOR_MODES.includes(out.monitor)) out.monitor = base.monitor;
   if (typeof out.devInbox.enabled !== 'boolean') out.devInbox.enabled = base.devInbox.enabled;
   if (typeof out.devInbox.demo !== 'boolean') delete out.devInbox.demo;
   // A common hand edit: "command" at the top level instead of inside "devInbox".

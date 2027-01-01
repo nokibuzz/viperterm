@@ -114,6 +114,7 @@ in the palette (*Welcome tour*, *What’s new*). ViperTerm also has a setup [Gui
 | ⌥⇧⌘← / ⌥⇧⌘→ | Move the tab left / right (up / down when the tabs are on the side) |
 | ⇧⌘R | Rename the tab |
 | ⇧⌘B | Tabs on the side / on the top |
+| ⌥⌘G | All tabs on one screen / one tab at a time |
 | ⇧⌘P | Command palette: every action, themes, fun, recent folders, or type a web address |
 | ⌘P | Go to anything: every pane (the ones that need you first), Inbox cards, recent folders |
 | ⌘R | Search shell history. Enter types the command; you press Enter to run it. |
@@ -124,7 +125,7 @@ in the palette (*Welcome tour*, *What’s new*). ViperTerm also has a setup [Gui
 | ⌥⌘O | Open the browser panel page in your default browser |
 | ⇧↩ | New line in Claude Code, Codex and other agents (sends a line feed) |
 | drag a file | Drop files or folders from Finder on a terminal: their paths are typed at the cursor, escaped. Claude Code and Codex attach a dropped image. |
-| ⌘I / ⌘B / ⌘E / ⇧⌘A | Inbox / browser / environments / activity panel |
+| ⌘B / ⌘E / ⇧⌘A | Browser / environments / activity panel (⌘I: inbox, when it is on) |
 | ⇧⌘L / ⇧⌘G | Links and learning / Guide |
 | ⌘= ⌘- ⌘0 | Text size |
 
@@ -132,6 +133,19 @@ Option still types `@`, `š` or `[` on European keyboards. To use Option as Meta
 Meta* in the palette.
 
 ## Features
+
+### Tabs on one screen
+
+⌥⌘G (or the grid button under the tabs) shows every tab at once, each in its own tile. Arrange them as you like:
+
+- drag a tile by its title to a side of another tile, or to its middle to swap the two;
+- drag the lines between tiles to resize them;
+- drag one tab from the list onto the terminal to see just those two side by side;
+- ⤢ or a double-click on the title shows that tab alone, − takes it off the screen (the tab stays open).
+
+A tab that is not on the screen shows alone when you pick it; pick one of the others to come back. ⌥⌘ + arrows also
+move between tiles. *Arrange all tabs* in the palette makes a grid, a row or a column. ViperTerm keeps the
+arrangement across ⌥⌘G and restarts.
 
 ### Opening files
 
@@ -141,9 +155,13 @@ pane's folder, become links.
 
 The editor is the first found of Cursor, VS Code, VSCodium, Zed, Sublime Text and IntelliJ IDEA, else the
 system's text editor. Set `"editor"` in the settings to a command, or `"default"` for the system's. Images,
-PDFs and office files open in their app. Apps, binaries and launcher files are only shown, never run.
+PDFs and office files open in their app (images in ViperTerm first, see below). Apps, binaries and launcher files are only shown, never run.
 
 ### Pictures
+
+⌘+click the path of a picture, printed by any agent or tool, to see it over the terminal; Esc closes it. Paths with
+spaces work too, and so do HEIC and TIFF on a Mac. `vt show photo.png` does the same. From there you can open it in
+its app or show it in its folder.
 
 The terminal shows pictures: the ones Claude Code draws (for example of an image it read), and iTerm2 and Sixel
 images from tools such as `imgcat` and `chafa`. ViperTerm sets `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` in its
@@ -406,10 +424,10 @@ the [Speedx offline install](https://github.com/nokibuzz/speedx/blob/main/SETUP.
 
 ### Dev Inbox
 
-To work without Dev Inbox, open the command palette (⇧⌘P) and choose **Disable Dev Inbox**.
-This closes the panel, removes its buttons, ⌘I, cards and setup prompts, and stops the event stream
+Dev Inbox is off until you choose **Enable Dev Inbox** in the command palette (⇧⌘P). Updating from 0.11.0 or older
+turns it off once, unless you set your own `devInbox.command`. **Disable Dev Inbox** closes the panel, removes its buttons, ⌘I, cards and setup prompts, and stops the event stream
 and file watcher. Profile imports ignore the `inbox` section and exports leave it out. **Enable Dev Inbox**
-in the same palette restores the integration with your saved settings. The switch is also available
+restores the integration with your saved settings. The switch is also available
 as `devInbox.enabled` in `settings.json`.
 
 The inbox panel runs `dev-inbox events --initial` and only reads its output. It never changes Dev Inbox
@@ -531,9 +549,11 @@ commands; the closest-command hint needs bash 4 or newer.
 - **Vipi**: the ViperTerm viper as a small emblem in the middle of the status line. It breathes when nothing
   happens and dims after two minutes, a green ring circles it while a command or an agent works, it flashes
   green on a passing command and shakes red on a failing one, and a deploy that passes gives it a new skin.
-  Click Vipi for a quick *✓ yum* and 15 quiet minutes. The ring then turns slowly, even at an idle
+  When a command or an agent's turn ends in another tab, Vipi turns red and names it: click to go there. Seven
+  quick clicks bring the big viper with a lesson.
+  Otherwise, click Vipi for a quick *✓ yum* and 15 quiet minutes. The ring then turns slowly, even at an idle
   prompt, without a timer notification. Click again to restart the 15 minutes. Tabs still flag agents
-  that need you, and clicking Vipi still takes you there. `vt pet off` hides it. `vt pet name Mamba`
+  that need you, Vipi still turns red when another tab is done, and clicking it takes you there. `vt pet off` hides it. `vt pet name Mamba`
   renames it.
 - **Celebrations**: when a command that failed passes and the passing run took at least a minute (tests,
   a build, a deploy), the viper strikes across the window with *Green after 3 tries*. In another app you get a
@@ -547,6 +567,12 @@ and logs, and xterm contrast adjustment for custom colors. [Preview Midnight wit
 
 You can turn the background art off in the palette too. Updating from 0.5.0 or older moves you from
 *viper*, the old default, to *graphite* once. A theme you picked yourself stays.
+
+### Load widget
+
+CPU, memory (counted as Activity Monitor does), swap and disk, see-through, in the top right corner of the terminal. It
+comes by itself when CPU or memory reaches 80% and leaves below 75%. *Load widget* in the palette keeps it always
+or turns it off (`"monitor": "auto"`, `"always"` or `"off"`). The mouse goes through it to the text behind.
 
 ## Settings
 
@@ -573,10 +599,11 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   "notifyAfterSeconds": 15,
   "macOptionIsMeta": false,
   "restoreSession": true,
-  "devInbox": { "enabled": true, "command": "dev-inbox", "demo": false },
+  "devInbox": { "enabled": false, "command": "dev-inbox", "demo": false },
   "focus": { "minutes": 50, "breakMinutes": 10, "music": true, "volume": 40, "holdNotifications": true, "hidePanel": false, "devInbox": true },
   "browser": { "app": "Google Chrome", "external": [], "entraSso": true, "integratedAuth": [] },
   "vipi": { "enabled": true, "name": "Vipi", "celebrate": true, "celebrateAfterSeconds": 60 },
+  "monitor": "auto",
   "environments": { "list": [], "components": [], "links": [] }
 }
 ```
@@ -663,6 +690,7 @@ npm run typecheck
 npm run dist       # universal DMG and zip in release/
 VIPERTERM_SMOKE=/tmp/vt npx electron .                    # scripted check of the real app
 VIPERTERM_DEMO=1 VIPERTERM_SMOKE=/tmp/vt npx electron .   # demo scene for screenshots
+VIPERTERM_DEMO=tiles VIPERTERM_SMOKE=/tmp/vt npx electron . # only the checks of tabs on one screen, Vipi, pictures, load
 VIPERTERM_DEMO=gif VIPERTERM_SMOKE=/tmp/vt npx electron . # frames for docs/demo.gif (see frames in result.json)
 VIPERTERM_DEMO=promo VIPERTERM_SMOKE=/tmp/vt npx electron . --force-device-scale-factor=1  # trailer frames (eye, strike, agent + Vipi, celebration, Inbox, ⌘P, vt fun)
 ```

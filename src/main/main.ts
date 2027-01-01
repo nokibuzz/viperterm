@@ -1,5 +1,5 @@
-import { openFile, resolvePath } from './files.js';
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, Notification, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { openFile, previewPicture, resolvePath } from './files.js';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -19,9 +19,10 @@ import { InboxProcess } from './inbox.js';
 import { buildMenu } from './menu.js';
 import { findProject } from './project.js';
 import { PtyManager } from './pty.js';
-import { mergeSettings, readSettings, writeSettings } from './settings.js';
+import { mergeSettings, needsUpgrade, readSettings, writeSettings } from './settings.js';
 import { assistEnv, installIntegration } from './shell.js';
 import { startSmokeServer } from './smoke.js';
+import { SystemMonitor } from './system.js';
 import { Updater } from './updater.js';
 
 app.setName('ViperTerm');
@@ -77,6 +78,7 @@ const inbox = new InboxProcess({
   onStatus: (s: InboxStatus) => broadcast('inbox:status', s),
 });
 
+const system = new SystemMonitor();
 const focusPlayer = new FocusPlayer((s) => broadcast('focus:music', s));
 let signIn: ReturnType<typeof installSignIn> | undefined;
 
@@ -356,6 +358,14 @@ function registerIpc(): void {
       reveal: (p) => (SMOKE ? void smokeOpened.push(`shown:${p}`) : shell.showItemInFolder(p)),
     }).catch(() => {});
   });
+  handle('files:preview', (_e, path: string) =>
+    previewPicture(resolvePath(undefined, String(path), env().HOME) ?? String(path), async (p) => {
+      const image = await nativeImage.createThumbnailFromPath(p, { width: 2400, height: 2400 });
+      if (image.isEmpty()) throw new Error('empty');
+      return image.toDataURL();
+    }),
+  );
+  handle('system:stats', () => system.read());
   on('badge', (_e, count: number) => void (app.dock ? app.dock.setBadge(count > 0 ? String(count) : '') : app.setBadgeCount(count)));
   on('open-external', (_e, url: string) => openOutside(url));
   handle('browsers:installed', () => installedBrowsers());
@@ -570,6 +580,7 @@ app.whenReady().then(async () => {
   if (SMOKE) smokePort = await startSmokeServer();
   initWelcome();
   settings = readSettings(settingsFile());
+  if (needsUpgrade(settingsFile())) writeSettings(settingsFile(), settings);
   // Company sign-in for the browser panel's session: Entra device SSO, Kerberos, certificates.
   signIn = installSignIn(session.fromPartition('persist:viperterm-browser'), { entraEnabled: () => settings.browser.entraSso, integratedAuth: () => settings.browser.integratedAuth });
   installIntegration(integrationDir(), join(__dirname, '..', 'shell'));

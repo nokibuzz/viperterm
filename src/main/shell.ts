@@ -59,6 +59,7 @@ viperterm agent [claude|codex|…]          start a coding agent in a new tab he
 viperterm skills                          install the agent skill packs (Speedx) in a new tab
 viperterm link [word]                     open a quick link or a learning page (the Links panel)
 viperterm guide                           what ViperTerm needs to work fully
+viperterm show <picture>                  show a picture over the terminal
 viperterm notify <text>                   desktop notification
 viperterm quiz [java|spring|react|ts|devops|sql|design|git]   interview-style quiz
 viperterm snow | matrix | snake | sprint  for fun
@@ -130,6 +131,7 @@ viperterm agent [claude|codex|…]          start a coding agent in a new tab he
 viperterm skills                          install the agent skill packs (Speedx) in a new tab
 viperterm link [word]                     open a quick link or a learning page (the Links panel)
 viperterm guide                           what ViperTerm needs to work fully
+viperterm show <picture>                  show a picture over the terminal
 viperterm notify <text>                   desktop notification
 viperterm quiz [java|spring|react|ts|devops|sql|design|git]   interview-style quiz
 viperterm snow | matrix | snake | sprint  for fun
