@@ -719,12 +719,14 @@ VIPERTERM_SMOKE=/tmp/vt npx electron .                    # scripted check of th
 VIPERTERM_DEMO=1 VIPERTERM_SMOKE=/tmp/vt npx electron .   # demo scene for screenshots
 VIPERTERM_DEMO=tiles VIPERTERM_SMOKE=/tmp/vt npx electron . # only the checks of tabs on one screen, Vipi, pictures, load
 VIPERTERM_DEMO=gif VIPERTERM_SMOKE=/tmp/vt npx electron . # frames for docs/demo.gif (see frames in result.json)
-VIPERTERM_DEMO=promo VIPERTERM_SMOKE=/tmp/vt npx electron . --force-device-scale-factor=1  # trailer frames (eye, strike, agent + Vipi, celebration, Inbox, ⌘P, vt fun)
+VIPERTERM_DEMO=promo VIPERTERM_SMOKE=/tmp/vt npx electron . --force-device-scale-factor=1  # trailer frames (eye, strike, agent + Vipi, celebration, tabs on one screen, picture, load, lesson)
 ```
 
 Run the demo with `HOME` set to a throwaway folder that has a plain `.zshrc`, a stand-in `claude` script and,
-for the trailer, `~/bin/mvnw-demo` (a stand-in test run that fails once, then passes) and `"vipi":
-{"celebrateAfterSeconds": 0}` in its settings, so no real name or host appears in the screenshots.
+for the trailer, `~/bin/mvnw-demo` (a stand-in test run that fails once, then passes), a stand-in `npm`,
+`~/viper.png` and `"vipi":
+{"celebrateAfterSeconds": 0}` in its settings, so no real name or host appears in the screenshots. Start it with
+`env -i` and a fresh data folder: a ViperTerm shell passes on its `ZDOTDIR`, which would load your real `.zshrc`.
 
 Stack: Electron 45, xterm.js 6 (WebGL), node-pty 1.1, React 19, Vite 8.
 

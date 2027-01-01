@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { QUESTIONS, type TopicId } from '../shared/quiz.js';
+import type { TopicId } from '../shared/quiz.js';
 import eyeIcon from './assets/eye.png';
 import viperArt from './assets/viper.png';
 import { skillInstallCommand } from '../shared/tabs.js';
@@ -135,8 +135,9 @@ async function runGifDemo(ctx: () => SmokeCtx): Promise<void> {
 /**
  * VIPERTERM_DEMO=promo: frames for the portfolio trailer (promo-00001.png …, times in result.json). The app
  * plays the trailer itself: the viper's eye opens out of the dark, the viper strikes with the title, the window
- * zooms in, an agent works and then needs you (Vipi's eyes burn), a failing test passes (the celebration),
- * the Inbox, Go to anything, a quick montage of vt matrix, vt snow and vt quiz, and an end card.
+ * zooms in, an agent works and then needs you (Vipi's eyes burn), a failing test passes (the celebration), a build
+ * ends in another tab, all tabs on one screen, a picture, the load widget, vt matrix and vt snow, the viper's
+ * lesson and an end card. It needs stand-ins in ~/bin (claude, npm, mvnw-demo) and ~/viper.png.
  * Run it with a throwaway HOME (see README → Development), --force-device-scale-factor=1 for more frames.
  */
 async function runPromoDemo(ctx: () => SmokeCtx): Promise<void> {
@@ -275,91 +276,159 @@ async function runPromoDemo(ctx: () => SmokeCtx): Promise<void> {
   root.classList.add('p-full');
   await sleep(1500);
   first.focus();
+  first.seen();
 
-  // 4. An agent works in a split; Vipi's ring turns.
-  await caption('Your coding agent works in a split…');
-  ctx().actions.current('split-right');
-  const second = await until(() => ctx().terminals.all()[1]?.prompts.length && ctx().terminals.all()[1], 15000);
-  if (second) {
-    await run(second, 'claude', 70);
-    await until(() => second.agent === 'Claude Code', 8000);
-    await sleep(1400);
-    ctx().actions.current('focus-left');
-    // 5. It needs you: the tab turns red and Vipi's eyes burn.
-    await until(() => second.status() === 'attention', 9000);
+  const vipi = () => document.querySelector('[data-vipi]') as HTMLElement | null;
+  /** Close in on a place of the window; without one, back to the whole window. */
+  const closeIn = (e?: Element | null, scale = 4.4, y = 0.58) => {
+    const r = e?.getBoundingClientRect();
+    if (!r) return void (root.style.transform = '');
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    root.style.transformOrigin = `${cx}px ${cy}px`;
+    root.style.transform = `translate(${innerWidth / 2 - cx}px, ${innerHeight * y - cy}px) scale(${scale})`;
+  };
+  const openTab = async () => {
+    const n = ctx().terminals.all().length;
+    ctx().actions.current('new-tab');
+    return (await until(() => ctx().terminals.all().length > n && ctx().terminals.all().at(-1)!.prompts.length > 0 && ctx().terminals.all().at(-1), 15000)) || undefined;
+  };
+
+  // 4. An agent works in its own tab: a hollow mark.
+  await caption('Your coding agent works in its own tab…');
+  const agent = await openTab();
+  if (agent) {
+    await run(agent, 'claude', 70);
+    await until(() => agent.agent === 'Claude Code', 8000);
+    await sleep(1000);
+    ctx().actions.current('tab-1');
+    // 5. It needs you: the mark turns yellow and Vipi's eyes burn.
+    await until(() => agent.status() === 'attention', 9000);
     await caption('…and the second it <b>needs you</b>, the viper\u2019s eyes burn', true);
-    await sleep(700);
-    // Close in on Vipi at the bottom of the window.
-    const vr = (document.querySelector('[data-vipi]') as HTMLElement | null)?.getBoundingClientRect();
-    if (vr) {
-      const vx = vr.left + vr.width / 2;
-      const vy = vr.top + vr.height / 2;
-      root.style.transformOrigin = `${vx}px ${vy}px`;
-      root.style.transform = `translate(${innerWidth / 2 - vx}px, ${innerHeight * 0.58 - vy}px) scale(4.4)`;
-    }
-    await sleep(2900);
-    root.style.transform = '';
-    await sleep(1300);
-    root.style.transformOrigin = '';
-    await caption('One click on Vipi takes you there');
     await sleep(900);
-    (document.querySelector('[data-vipi]') as HTMLElement | null)?.click();
-    await sleep(1500);
-    write(second, 'y');
-    await sleep(500);
-    ctx().actions.current('focus-left');
+    closeIn(vipi());
+    await sleep(2500);
+    closeIn();
+    await sleep(1300);
+    await caption('One click takes you there');
+    await sleep(700);
+    vipi()?.click();
+    await sleep(1100);
+    write(agent, 'y\r');
+    await sleep(700);
+    ctx().actions.current('tab-1');
   }
 
   // 6. A failing test, then the fix passes: the viper strikes.
+  await sleep(200);
   first.focus();
   await caption('Tests fail…', true);
   await run(first, './mvnw test', 45);
   await until(() => first.last?.text?.includes('mvnw') && first.last.exit === 1, 8000);
-  await sleep(1200);
+  await sleep(900);
   await caption('…you fix it…');
   await run(first, './mvnw test', 45);
   await until(() => document.querySelector('[data-celebrate]'), 8000);
   await caption();
   await sleep(3300);
 
-  // 7. The Inbox, 8. Go to anything.
-  await caption('Merge requests, Jira and alerts in one Inbox');
-  ctx().setSide('inbox');
-  await until(() => ctx().inboxRef.current.cards.size > 0, 15000);
-  await sleep(2600);
-  ctx().setSide(undefined);
-  await caption('<kbd>⌘P</kbd> any pane, agent or card');
-  ctx().setPalette('goto');
-  await sleep(2100);
-  ctx().setPalette(undefined);
+  // 7. Something ends in another tab: Vipi turns red and says what.
+  const build = await openTab();
+  if (build) {
+    await run(build, 'npm run build', 45);
+    await sleep(300);
+    ctx().actions.current('tab-1');
+    await caption('A build ends in another tab? Vipi tells you', true);
+    await until(() => vipi()?.dataset.vipi === 'finished', 9000);
+    await sleep(500);
+    closeIn(vipi(), 3, 0.6);
+    await sleep(2200);
+    closeIn();
+    await sleep(1200);
+    vipi()?.click();
+    await sleep(700);
+    first.seen();
+  }
 
-  // 9. A quick montage: vt matrix with the Matrix theme, vt snow, vt quiz.
+  // 8. All tabs on one screen, and one tile dragged onto another.
+  const log = await openTab();
+  if (log) write(log, 'clear; git log --stat --oneline\r');
+  const dev = await openTab();
+  if (dev) write(dev, 'clear; npm run dev\r');
+  await sleep(500);
+  ctx().actions.current('tab-1');
+  await caption('<kbd>⌥⌘G</kbd> all your tabs on one screen');
+  await sleep(500);
+  ctx().actions.current('toggle-board');
+  await sleep(300);
+  // All of them are on the screen now: no news for Vipi.
+  for (const p of ctx().terminals.all()) p.seen();
+  await sleep(2300);
+  await caption('Drag them where you want');
+  const tiles = [...document.querySelectorAll<HTMLElement>('.tab-body.tile')];
+  const head = tiles[0]?.querySelector('.tile-head')?.getBoundingClientRect();
+  const target = tiles.at(-1)?.getBoundingClientRect();
+  if (head && target) {
+    const from = { clientX: head.left + 60, clientY: head.top + head.height / 2 };
+    const fire = (type: string, on: EventTarget, at: { clientX: number; clientY: number }) => on.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, ...at }));
+    const at = (k: number) => ({ clientX: from.clientX + (target.left + target.width / 2 - from.clientX) * k, clientY: from.clientY + (target.top + target.height / 2 - from.clientY) * k });
+    fire('pointerdown', tiles[0].querySelector('.tile-head')!, from);
+    for (let i = 1; i <= 24; i++) {
+      fire('pointermove', window, at(0.5 - Math.cos((Math.PI * i) / 24) / 2));
+      await sleep(50);
+    }
+    await sleep(500);
+    fire('pointerup', window, at(1));
+  }
+  await sleep(1900);
+  ctx().actions.current('tab-1');
+  ctx().actions.current('toggle-board');
+  await sleep(300);
+
+  // 9. A picture over the terminal, then the load widget.
+  first.focus();
+  await caption('<kbd>⌘</kbd>+click a picture\u2019s path, or <code>vt show</code>');
+  await run(first, 'vt show ~/viper.png', 50);
+  await until(() => document.querySelector('[data-picture=shown]'), 4000);
+  await sleep(2100);
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  await caption('CPU and memory, when it gets heavy');
+  ctx().saveSettings({ monitor: 'always' });
+  const widget = await until(() => /\d%/.test(document.querySelector('[data-load=CPU] b')?.textContent ?? '') && document.querySelector('[data-load-widget]'), 6000);
+  await sleep(900);
+  if (widget) closeIn(widget, 2.4, 0.42);
+  await sleep(2400);
+  closeIn();
+  await sleep(1000);
+  ctx().saveSettings({ monitor: 'off' });
+
+  // 10. vt matrix with the Matrix theme, vt snow.
   await caption('And between builds: <code>vt matrix</code>');
   ctx().saveSettings({ theme: 'matrix' });
   ctx().setFx({ matrix: true });
-  await sleep(3000);
+  await sleep(2300);
   ctx().setFx({ snow: true });
   ctx().saveSettings({ theme: 'graphite' });
   await caption('<code>vt snow</code>');
-  await sleep(1900);
+  await sleep(1500);
   ctx().setFx({});
-  await caption('<code>vt quiz</code> · interview practice');
-  ctx().openQuiz('spring');
-  await until(() => document.querySelector('.quiz-q'), 3000);
-  await sleep(1100);
-  const qText = document.querySelector('.quiz-q')?.textContent ?? '';
-  const right = QUESTIONS.find((x) => x.q === qText)?.options[0];
-  [...document.querySelectorAll('.quiz-options button')].find((b) => right && (b.textContent ?? '').includes(right))?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  await sleep(1700);
-  ctx().setGame(undefined);
-  await caption();
 
-  // 10. End card: the eye, the title, the download.
+  // 11. Seven clicks on Vipi: the big viper and its lesson.
+  await caption('Seven clicks on Vipi…');
+  await sleep(700);
+  for (let i = 0; i < 7; i++) {
+    vipi()?.click();
+    await sleep(130);
+  }
+  await caption();
+  await sleep(4600);
+
+  // 12. End card: the eye, the title, the download.
   root.classList.add('p-dim');
   $('.p-eye').className = 'p-eye';
   $('.p-eye').style.top = '17%';
   $('.p-eye').style.width = $('.p-eye').style.height = '230px';
-  $('.p-title').innerHTML = '<h1>ViperTerm 0.9</h1><p>Agents, inbox and shell in one window</p><p class="small">Free · macOS · Apple Silicon and Intel</p><div class="url">github.com/nokibuzz/viperterm</div>';
+  $('.p-title').innerHTML = '<h1>ViperTerm 1.1</h1><p>Your agents and your shell in one window</p><p class="small">Free · macOS and Linux</p><div class="url">github.com/nokibuzz/viperterm</div>';
   $('.p-title').style.top = '48%';
   await sleep(100);
   $('.p-eye').classList.add('on');
@@ -595,7 +664,7 @@ async function runTileChecks(ctx: () => SmokeCtx, p: TermPane, check: (name: str
 
 export async function runSmoke(ctx: () => SmokeCtx): Promise<void> {
   // The demo scenes show the Inbox, which is off until you turn it on.
-  if (api.smokeDemo && api.smokeDemoKind !== 'tiles') ctx().saveSettings({ devInbox: { ...(await api.settings()).devInbox, enabled: true } });
+  if (api.smokeDemo && !['tiles', 'promo'].includes(api.smokeDemoKind ?? '')) ctx().saveSettings({ devInbox: { ...(await api.settings()).devInbox, enabled: true } });
   if (api.smokeDemo && api.smokeDemoKind !== 'tiles') return api.smokeDemoKind === 'gif' ? runGifDemo(ctx) : api.smokeDemoKind === 'promo' ? runPromoDemo(ctx) : runDemo(ctx);
   const checks: { name: string; ok: boolean; detail?: unknown }[] = [];
   const check = (name: string, ok: unknown, detail?: unknown) => checks.push({ name, ok: !!ok, detail });
