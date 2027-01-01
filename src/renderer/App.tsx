@@ -605,6 +605,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   }), []);
   useEffect(() => {
     applyUiTheme(settings.theme, settings.backgroundArt);
+    document.documentElement.dataset.motion = settings.fullAnimations ? 'full' : 'light';
     for (const p of terminals.all()) p.applySettings(settings);
   }, [settings, terminals]);
 
@@ -955,6 +956,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       { id: 'di-restart', label: 'Dev Inbox: restart the event stream', run: () => api.inboxRestart() },
     ] : []),
     ...([['auto', 'from 80% CPU or memory'], ['always', 'always shown'], ['off', 'never shown']] as const).map(([m, text]) => ({ id: `load-${m}`, label: `Load widget: ${text}`, hint: settings.monitor === m ? 'current' : 'CPU, memory, disk', run: () => saveSettings({ monitor: m }) })),
+    { id: 'motion', label: `Full animations (higher CPU usage): ${settings.fullAnimations ? 'on → turn off' : 'off → turn on'}`, run: () => saveSettings({ fullAnimations: !settings.fullAnimations }) },
     { id: 'art', label: `Viper background art: ${settings.backgroundArt ? 'on → turn off' : 'off → turn on'}`, run: () => saveSettings({ backgroundArt: !settings.backgroundArt }) },
     ...THEME_NAMES.map((th) => ({ id: `theme-${th}`, label: `Theme: ${th}`, hint: settings.theme === th ? 'current' : '', run: () => saveSettings({ theme: th }) })),
     { id: 'links', label: `Links open in: ${settings.links === 'browser' ? 'browser panel → switch to default browser' : 'default browser → switch to browser panel'}`, run: () => saveSettings({ links: settings.links === 'browser' ? 'external' : 'browser' }) },

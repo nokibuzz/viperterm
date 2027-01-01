@@ -5,8 +5,8 @@ import snakeLogo from './assets/viper.png';
 const SKIN_CLASS = ['emerald', 'jungle', 'ruby', 'obsidian', 'mint', 'ember'];
 
 /**
- * Vipi: the ViperTerm viper as a small emblem on the status line. It breathes when idle, a green ring circles
- * it while something runs, it flashes green on a passing command, shakes red on a failing one, and its eyes
+ * Vipi: the ViperTerm viper as a small emblem on the status line. It moves only when something happens
+ * (an endless animation costs processor time): a green ring is around it while something runs, it flashes green on a passing command, shakes red on a failing one, and its eyes
  * burn red when an agent needs you or another tab is done (click: go there).
  */
 export function Vipi({ name, state, mood, finished, onClick }: { name: string; state: VipiState; mood: VipiMood; finished?: { label: string; failed: boolean }; onClick: () => void }) {

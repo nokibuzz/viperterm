@@ -20,7 +20,7 @@ keeps all of that next to your shell:
 
 | You want to… | In ViperTerm |
 |---|---|
-| know which agent needs you | Each tab says **Claude Code · Fix login redirect** and turns red when the agent rings for you (a permission prompt, for example). |
+| know which agent needs you | Each tab says **Claude Code · Fix login redirect** and gets a yellow mark and *needs you* when the agent rings for you (a permission prompt, for example). |
 | see what a tab is doing | Tabs show the agent and its topic, the running command (`npm run dev`), or the folder and git branch, with an icon for the agent, tool or project. Double-click a tab to rename it. |
 | see many tabs at once | Tabs are a list on the left, with the name, topic and status of each. ⇧⌘B moves them to the top. |
 | start an agent | **✦ agent** in the tab bar, ⇧⌘N or `vt agent codex` opens a new tab in the same folder. |
@@ -40,7 +40,7 @@ keeps all of that next to your shell:
 It is a normal terminal first. Your shell, your dotfiles, oh-my-zsh, powerlevel10k, zsh-autosuggestions and
 fzf all keep working, because ViperTerm loads your rc files and never edits them.
 
-> **Status: early (v0.6).** One universal macOS app, and Linux x86_64 packages since 0.10.0 (see [Linux](#linux)). The app is ad-hoc signed and **not
+> **Status: 1.1.0.** One universal macOS app, and Linux x86_64 packages since 0.10.0 (see [Linux](#linux)). The app is ad-hoc signed and **not
 > notarized** (see [First start](#first-start)). Tested on an Intel Mac; not yet run on Apple Silicon
 > hardware. [What is tested](#tests).
 
@@ -89,7 +89,7 @@ The install script does this step for you. On a company Mac, check your IT polic
 1. **Split and run something.** Press ⌘D, then run `npm run dev` (or any long command) on the right. The tab
    now says `npm run dev`.
 2. **Start an agent.** Click **✦ agent** and pick Claude Code or Codex. When it waits for you, the tab shows
-   *your turn*. When it asks for permission, the tab turns red and you get a notification.
+   *your turn*. When it asks for permission, the tab gets a yellow mark and *needs you*, and you get a notification.
 3. **Open a page.** ⌘+click any link to open it in your default browser. Run `vt open github.com`, or ⇧⌘+click a
    link, to use the browser panel on the right.
 4. **Add your environments.** Press ⌘E and click **Insert this example**, then edit the URLs (see
@@ -211,6 +211,18 @@ The tab name comes from what runs in it:
 
 Double-click a tab (or press ⇧⌘R) to give it your own name. Escape cancels; an empty name brings the automatic one
 back. The name is kept with the session.
+
+The mark on the icon tells the tab's state by shape and color:
+
+| Mark | State |
+|---|---|
+| hollow, blue | a command or an agent works |
+| full, green | it is done (an agent: your turn) |
+| full, yellow, with a halo | an agent waits for your answer |
+| red cross | the command failed |
+
+The marks stand still. *Full animations (higher CPU usage)* in the palette (`"fullAnimations": true`) makes the working
+and waiting ones pulse. It is off by default, see [Processor and memory](#processor-and-memory).
 
 The tab's icon shows what says most about it, over all its panes. In this order:
 
@@ -546,13 +558,13 @@ commands; the closest-command hint needs bash 4 or newer.
 - `/snake`: the viper mini game. Use the arrows or WASD; your best score is kept.
 - `/sprint`: type a real-world command as fast as you can.
 - `/snow` and `/matrix`: snow or green rain over the window. The terminal keeps working underneath.
-- **Vipi**: the ViperTerm viper as a small emblem in the middle of the status line. It breathes when nothing
-  happens and dims after two minutes, a green ring circles it while a command or an agent works, it flashes
+- **Vipi**: the ViperTerm viper as a small emblem in the middle of the status line. It moves only when
+  something happens or you point at it, and dims after two quiet minutes. A green ring is around it while a command or an agent works, it flashes
   green on a passing command and shakes red on a failing one, and a deploy that passes gives it a new skin.
   When a command or an agent's turn ends in another tab, Vipi turns red and names it: click to go there. Seven
   quick clicks bring the big viper with a lesson.
-  Otherwise, click Vipi for a quick *✓ yum* and 15 quiet minutes. The ring then turns slowly, even at an idle
-  prompt, without a timer notification. Click again to restart the 15 minutes. Tabs still flag agents
+  Otherwise, click Vipi for a quick *✓ yum* and 15 quiet minutes. A steady halo shows them,
+  without a timer notification. Click again to restart the 15 minutes. Tabs still flag agents
   that need you, Vipi still turns red when another tab is done, and clicking it takes you there. `vt pet off` hides it. `vt pet name Mamba`
   renames it.
 - **Celebrations**: when a command that failed passes and the passing run took at least a minute (tests,
@@ -573,6 +585,20 @@ You can turn the background art off in the palette too. Updating from 0.5.0 or o
 CPU, memory (counted as Activity Monitor does), swap and disk, see-through, in the top right corner of the terminal. It
 comes by itself when CPU or memory reaches 80% and leaves below 75%. *Load widget* in the palette keeps it always
 or turns it off (`"monitor": "auto"`, `"always"` or `"off"`). The mouse goes through it to the text behind.
+
+### Processor and memory
+
+Measured on an Intel i7-9750H with 16 GB, a clean profile, one window, built from source. Processor time is in percent
+of one core; your shells and agents are not in it.
+
+| One idle tab | Processor | Memory |
+|---|---|---|
+| 0.12.0 | 13–16% | about 340 MB |
+| 1.1.0 | 1.3–1.6% | about 340 MB |
+
+The difference is the endless animations: each one redraws the window 60 times a second. 1.1.0 has none unless you turn
+on *Full animations*. The numbers change with the computer and its load; most of the memory is Electron and the
+graphics buffers.
 
 ## Settings
 
@@ -604,6 +630,7 @@ Press ⌘, or run *Open settings file*. Settings are one JSON file at
   "browser": { "app": "Google Chrome", "external": [], "entraSso": true, "integratedAuth": [] },
   "vipi": { "enabled": true, "name": "Vipi", "celebrate": true, "celebrateAfterSeconds": 60 },
   "monitor": "auto",
+  "fullAnimations": false,
   "environments": { "list": [], "components": [], "links": [] }
 }
 ```

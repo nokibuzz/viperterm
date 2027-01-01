@@ -13,6 +13,20 @@ import { countClick, LESSON_CLICKS, LESSONS, pickLesson, vipiBubble, vipiMood } 
 const dir = mkdtempSync(join(tmpdir(), 'vt12-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
+describe('1.1: light by default', () => {
+  it('keeps full animations off until you turn them on', () => {
+    expect(DEFAULT_SETTINGS.fullAnimations).toBe(false);
+    expect(mergeSettings(DEFAULT_SETTINGS, { fullAnimations: true }).fullAnimations).toBe(true);
+    expect(mergeSettings(DEFAULT_SETTINGS, { fullAnimations: 'yes' as never }).fullAnimations).toBe(false);
+  });
+  it('has no endless animation outside the full animations setting', () => {
+    const css = readFileSync(join(__dirname, '../src/renderer/styles.css'), 'utf8');
+    const endless = css.split('\n').filter((l) => /animation:[^;]*\binfinite\b/.test(l));
+    expect(endless.length).toBeGreaterThan(0);
+    expect(endless.filter((l) => !l.startsWith("[data-motion='full']"))).toEqual([]);
+  });
+});
+
 describe('0.12: tabs on one screen', () => {
   const ids = ['a', 'b', 'c', 'd', 'e'];
   it('arranges five tabs as three above two, in order, covering everything', () => {

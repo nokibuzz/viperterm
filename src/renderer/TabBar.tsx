@@ -116,7 +116,7 @@ export function TabBar(props: {
             {d.detail && <span className="tab-detail">{d.detail}</span>}
           </span>
         )}
-        {side && (status === 'attention' || status === 'your-turn' || status === 'failed') && <span className={`tab-status ${status}`}>{STATUS_TEXT[status]}</span>}
+        {side && (status === 'attention' || status === 'your-turn' || status === 'failed' || status === 'done') && <span className={`tab-status ${status}`}>{STATUS_TEXT[status]}</span>}
         {panes.length > 1 && <span className="tab-count" title={t.zoomed ? 'One pane fills the tab: ⇧⌘↩ shows the split again' : undefined}>{t.zoomed ? `⤢ ${panes.length}` : panes.length}</span>}
         <button
           className="tab-close"

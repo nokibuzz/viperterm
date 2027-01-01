@@ -564,6 +564,24 @@ async function runTileChecks(ctx: () => SmokeCtx, p: TermPane, check: (name: str
   ctx().saveSettings({ monitor: 'off' });
   check('the widget can be turned off', await until(() => !document.querySelector('[data-load-widget]'), 2000));
   ctx().saveSettings({ monitor: shown });
+  // The tab marks: four shapes, and nothing that moves without end unless you ask for it.
+  const [failing, passing, asking] = ctx().terminals.all().filter((q) => q !== shot).slice(-3);
+  const markOf = (q: TermPane) => document.querySelectorAll('.tab .dot')[tabs().findIndex((t) => t.active === q.id)];
+  api.ptyWrite(failing.id, 'clear; false\r');
+  api.ptyWrite(passing.id, 'clear; true\r');
+  asking.attention = 'May I run this?';
+  api.ptyWrite(shot.id, 'clear; sleep 7\r');
+  check('tab marks tell working, done, failed and waiting apart', await until(() => markOf(shot)?.matches('.running') && markOf(failing)?.matches('.failed') && markOf(passing)?.matches('.done') && markOf(asking)?.matches('.attention') && new Set([shot, failing, passing, asking].map((q) => { const s = getComputedStyle(markOf(q)); return [s.backgroundColor, s.boxShadow, s.clipPath].join(); })).size === 4, 4000), [shot, failing, passing, asking].map((q) => markOf(q)?.className));
+  await api.smokeShot('tab-marks');
+  const endless = () => document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === Infinity).length;
+  check('nothing moves without end by default', endless() === 0, endless());
+  ctx().saveSettings({ fullAnimations: true });
+  check('full animations bring the pulsing marks back', await until(() => endless() >= 2, 2000), endless());
+  ctx().saveSettings({ fullAnimations: false });
+  check('and they turn off again', await until(() => endless() === 0, 2000), endless());
+  asking.attention = undefined;
+  api.ptyWrite(shot.id, '\x03');
+  await until(() => shot.status() !== 'running', 3000);
   while (tabs().length > start) {
     const n = tabs().length;
     act('tab-9');

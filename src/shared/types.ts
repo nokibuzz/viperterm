@@ -75,6 +75,8 @@ export interface Settings {
   vipi: VipiSettings;
   /** The load widget over the terminal: "auto" (from 80%), "always" or "off". */
   monitor: MonitorMode;
+  /** Status dots pulse and the load bars glide. Off by default: it costs about 7% of a processor core. */
+  fullAnimations: boolean;
 }
 
 export interface FocusSettings {
@@ -181,6 +183,7 @@ export const DEFAULT_SETTINGS: Settings = {
   browser: { app: '', external: [], entraSso: true, integratedAuth: [] },
   vipi: DEFAULT_VIPI,
   monitor: 'auto',
+  fullAnimations: false,
 };
 
 export interface GitInfo {

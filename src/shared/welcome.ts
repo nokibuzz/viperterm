@@ -27,6 +27,14 @@ export interface News {
 /** Newest first. Add an entry for each release that has something to show. */
 export const NEWS: News[] = [
   {
+    version: '1.1.0',
+    items: [
+      { title: 'Much lighter when idle', text: 'Nothing moves all the time any more, so an idle window uses about a tenth of the processor time it did. Vipi moves when something happens or you point at it.' },
+      { title: 'Tab marks you can read at a glance', text: 'Hollow: working. Full green: done. Yellow with a halo: waits for your answer. Red cross: failed.' },
+      { title: 'Full animations, if you want them', text: 'The palette (⇧⌘P, Full animations) brings the pulsing tab marks back, for more processor time.' },
+    ],
+  },
+  {
     version: '0.12.0',
     items: [
       { title: 'All tabs on one screen', text: '⌥⌘G, or the grid button under the tabs. Drag a tile by its title to move it, drag the lines to resize, or drag one tab from the list next to another. ⌥⌘G again: one tab at a time.' },
